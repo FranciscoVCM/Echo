@@ -1,58 +1,87 @@
 # ECHO
 
-A 2D top-down blob prototype for Godot 4.6.2.
+A 2D top-down blob exploration game built with Godot 4.6.2.
 
 ## Run
 
-Open the project in Godot 4.6.2 and press F5 (title screen). The six-zone lab is `scenes/interaction_test_arena.tscn` (F6 on that scene, or the TEST button on the title screen); the original single-room Ping test is `scenes/main.tscn`.
+Open the project in Godot and press **F5** to start from the title screen. Choose **Demo** to enter the closed interaction showcase. Press **R** there to reset the whole demo. Campaign options are hidden while the demo is being prepared.
 
-## Echo (the game)
+## Controls
 
-Press **F5**: the title screen opens (main scene). *Novo jogo* starts in the Clareira (tutorial with K); the TEST button skips it. The original six-zone lab is still available from the title screen and as `scenes/interaction_test_arena.tscn`.
+- **WASD / arrow keys:** move.
+- **Shift:** move slowly.
+- **Hold and release E:** charge and emit a Ping. A longer charge increases its range.
+- **1–8 / mouse wheel:** select a Ping tone from C4 to C5.
+- **Q:** toggle the unlocked chord for the selected tone.
+- **Space:** charge and release a dash.
+- **N:** show note names; **Enter:** advance dialogue; **Esc:** pause; **H:** show controls.
 
-Controls (all rebindable in Options): WASD/arrows move, **Shift** walk slowly, **E** hold/release Ping, **1–7**/wheel note, **Q** chord (after helping 5 creatures of that note), **N** note names, **Enter** dialogue, **Esc** pause, **H** controls.
+Controls can be rebound from Options.
 
-Main code: `scripts/core/game.gd` (autoload: settings, input, progress, save), `scripts/world/` (geometry, layout data, PCG generator/spawner, fog, CMYK grading, world flow), `scripts/echo/` (blobs, groups, vassals), `scripts/ui/`. See `../DEVLOG.md`.
+## Tests
 
-Tests: `--headless --fixed-fps 60 --path . res://tests/world_tests.tscn` (full scripted playthrough).
+Run the scripted world tests with:
 
-## Original lab controls
-
-- **WASD** or **arrow keys**: move.
-- **Hold and release E**: charge and emit a Ping. Range increases with hold time; walls block the wave.
-- **Mouse wheel** or **1–8**: select a Ping tone from C3 to C4.
-- **Hold Space**: charge a dash; release to launch.
-- **F1–F6**: teleport to a test zone.
-- **R**: reset the current zone. **Shift+R**: reset the whole arena.
-
-## Small-blob interaction tests
-
-1. Frightened blob: send three short pings nearby; a full/strong ping resets progress and makes it retreat.
-2. Sound connection: move around the central obstacle until one charged Ping reaches both separated blobs; repeat three times.
-3. Echolocation: ping to reveal the hidden blob, then get close and ping again to make it travel to the marked safe location.
-4. Frequency matching: select **5** for G3, then hit the blob with three Pings at that tone. It repeats the note after completion.
-5. Group resonance: use one charged Ping to activate all three blobs together before their timers expire.
-6. Silence: ping the unstable blob once to start its recovery timer, then avoid pinging it until the timer completes.
-
-Each blob shows a debug state label. The HUD lists zone status and offers zone/all reset buttons. Test geometry and blob behaviors are placeholders. Ping notes are synthesized in code; the frequency-match blob and completed resonance group provide repeating note cues without external audio files.
+```text
+godot --headless --fixed-fps 60 --path . res://tests/world_tests.tscn
+```
 
 ## Project structure
 
-- `assets`: images, audio, fonts, materials, and shaders.
-- `scenes`: Godot scenes.
-- `scripts`: GDScript files.
-- `resources`: reusable resources.
+- `assets/`: audio, fonts, images, and shaders.
+- `scenes/`: reusable Godot scenes.
+- `scripts/core/`: settings, input, progress, and save data.
+- `scripts/world/`: world geometry, layout, spawning, fog, and world flow.
+- `scripts/echo/`: blobs, groups, and vassals.
+- `scripts/ui/`: title screen, menus, HUD, and dialogue.
+- `resources/`: reusable movement and visual resources.
+- `tests/`: automated scripts and scenes.
 
 ## Code overview
 
-- `PlayerController` (`scripts/player_controller.gd`) reads input, controls the `CharacterBody2D`, and reports wall pressure.
-- `TopDownMovement` (`scripts/top_down_movement.gd`) calculates acceleration and deceleration as a reusable resource.
-- `BlobVisual` (`scripts/blob_visual.gd`) draws the organic contour and animates movement, collisions, dash charge, and cooldown feedback.
-- `resources/default_top_down_movement.tres` stores the default movement profile.
-- `scripts/ping_emitter.gd` and `scripts/ping_wave.gd` handle finite pings and collision blocking.
-- PingDummy (scripts/ping_dummy.gd) provides a stationary test blob that answers pings.
-- `scripts/small_blob_interaction.gd` implements one selectable prototype behavior per test blob.
-- `scripts/blob_interaction_coordinator.gd` tracks shared-wave connections and simultaneous resonance.
-- `scripts/interaction_test_arena.gd` builds the separated development zones, HUD, teleports and reset controls.
+- `PlayerController` handles player input, movement, dash, and collision feedback.
+- `TopDownMovement` is a reusable movement profile resource.
+- `BlobVisual` draws the player’s organic contour and movement animations.
+- `PingEmitter` and `PingWave` handle Ping input, samples, propagation, and collisions.
+- `EchoBlob` extends `BlobBase` with world interactions and behavior.
+- `GameWorld` assembles the explorable world and its systems.
 
-Select the Player node to toggle ability unlocks and adjust movement and dash settings. PingEmitter exposes minimum and maximum ping range, hold duration, cooldown, and color.
+## Reusable blob interactions
+
+Interaction behavior is registered independently of Demo placement. `DemoContent` only defines where its showcase encounters go; `EncounterSpawner` is shared by Demo and GameWorld and attaches behavior from `BlobInteractionCatalog` using an interaction ID and configuration. The same ID can therefore be used in a normal world encounter without copying or reimplementing the Demo logic.
+
+Current interaction IDs:
+
+| ID | Behavior |
+| --- | --- |
+| `sound_connection` | `EchoBlobGroup.TIME_WINDOW`: connect differently toned blobs within a time window. |
+| `frightened_blob` | `EchoBlob.Need.GENTLE`: calm a blob with nearby, low-charge Pings. |
+| `show_me` | `BlobInvitationInteraction`: follow a blob that leads to a point of interest. |
+| `ping_guidance` | `BlobPingGuidanceInteraction`: use Ping origins to guide a blob, including through dark areas. |
+| `three_notes` | `EchoBlob.Need.MELODY`: repeat a blob's melody in order. |
+| `dash_current` | `BlobDashCurrentInteraction`: cross a current with charged dashes while the blob demonstrates it. |
+| `long_ping` | `BlobLongPingInteraction`: respond to a blob with a fully charged Ping. |
+| `same_wave_angle` | `EchoBlobGroup.SAME_WAVE`: find a position where one Ping reaches all group members. |
+
+Single-blob components live in `scripts/interactions/`; shared group behaviors live in `EchoBlobGroup`. Add an encounter through `EncounterSpawner` with `interaction_id` / `interaction_config`, or `group_interaction` / `group_interaction_config`. Keep placement, labels, and scene-specific decoration in the relevant world content script.
+
+`PlayerController`, `PingEmitter`, `PingWave`, `DashMechanics`, `BlobBase`, and `EchoBlobGroup` are shared gameplay systems used by both the Demo and GameWorld. The interaction scripts call the shared `EchoBlob` interaction API for feedback, voice and emotes rather than implementing Demo-only copies.
+
+Example encounter entry:
+
+```gdscript
+{
+	"id": "world:show_me_blob",
+	"area": "vista",
+	"blobs": [{
+		"id": "show_me_blob",
+		"pos": [420.0, 180.0],
+		"note": 2,
+		"interaction_id": "show_me",
+		"interaction_config": {
+			"waypoints": [Vector2(500.0, 180.0), Vector2(620.0, 240.0)],
+			"destination": Vector2(620.0, 240.0),
+		},
+	}],
+}
+```

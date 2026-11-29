@@ -1,14 +1,15 @@
 class_name EchoBlob
-extends PingDummy
+extends BlobBase
 ## A creature of the world that has to be understood, not beaten.
 ##
-## Builds on the existing PingDummy (organic body, FOV fade, answering PingEmitter).
+## Builds on BlobBase (organic body, FOV fade, answering PingEmitter).
 ## Every blob's colour is a note (EchoNotes): it only listens to a Ping carrying that
 ## note (a chord counts if one of its tones matches). On top of that it has a
 ## temperament (`need`). Feedback is never colour-only: a wrong note makes it sing its
 ## own note back, and timers / counts are drawn on the blob when they matter.
 
 signal freed(blob: EchoBlob)
+signal interaction_ping_wave_received(wave: PingWave)
 
 enum Need {
 	NOTE,  ## Hear its note `required_hits` times.
@@ -28,6 +29,7 @@ const PROXIMITY_CLOSE := 130.0
 @export_category("Echo Blob")
 @export var blob_id := ""
 @export var area := ""
+@export var interaction_id := ""
 @export_enum("Dó", "Ré", "Mi", "Fá", "Sol", "Lá", "Si") var note := 0
 @export var need: Need = Need.NOTE
 @export_range(1, 6, 1) var required_hits := 1
@@ -39,6 +41,25 @@ const PROXIMITY_CLOSE := 130.0
 @export var singer := false
 ## Never moves (e.g. sits on a lily pad in a lake).
 @export var anchored := false
+## Optional Simon-style behavior: a wrong note restarts this blob's melody from its first note.
+@export var reset_melody_on_wrong_note := false
+## Lets an attached interaction consume Ping waves instead of the standard need logic.
+@export var intercept_interaction_pings := false
+
+## NPC dash state shared with reusable dash interactions.
+var dash_visual_enabled := false
+var dash_active := false
+var dash_charging := false
+var dash_fully_charged := false
+var dash_charge := 0.0
+var dash_time_remaining := 0.0
+var dash_cooldown_remaining := 0.0
+var dash_cooldown_duration := 0.0
+var dash_direction := Vector2.DOWN
+var dash_charge_direction := Vector2.DOWN
+var current_dash_duration := 0.4
+var current_dash_speed := 1000.0
+var dash_sequence := 0
 
 @export_category("Temperament")
 @export_range(1.0, 20.0, 0.5) var shy_silence := 5.0
@@ -65,7 +86,7 @@ static var hush := false
 static var player: Node2D
 
 ## 0..1: how attuned the player is to this blob's area (set by the world). Higher = easier.
-var ease := 0.0
+var attunement := 0.0
 ## Sound area tier 3: wobble when the player's selected note matches.
 var resonance_hint := false
 
@@ -77,6 +98,11 @@ var hits := 0
 var has_answered := false
 var group_mark := 0.0
 var group_window_ratio := -1.0
+var interaction_pip_total := -1
+var interaction_pip_done := 0
+var _interaction_tracking_started := false
+var _interaction_tracking_finished := false
+var _playtest_interaction_id := ""
 
 var _true_color := Color.WHITE
 var _base_radius := 24.0
@@ -106,6 +132,7 @@ var _fleeing := false
 var _voice: AudioStreamPlayer2D
 var _sing_queue: Array[int] = []
 var _sing_timer := 0.0
+var _dash_trail_intensity := 0.0
 
 
 func _ready() -> void:
@@ -148,6 +175,9 @@ func _process(delta: float) -> void:
 	_droop = move_toward(_droop, 0.0, delta * 0.8)
 	_scared = move_toward(_scared, 0.0, delta * 1.2)
 	_call_ring = move_toward(_call_ring, 0.0, delta * 0.7)
+	var trail_target := 1.0 if dash_visual_enabled and dash_active else 0.0
+	var trail_fade := 0.035 if dash_active else 0.14
+	_dash_trail_intensity = move_toward(_dash_trail_intensity, trail_target, delta / trail_fade)
 	_emote_time = maxf(_emote_time - delta, 0.0)
 	_echo_reveal = maxf(_echo_reveal - delta, 0.0)
 	_process_singing(delta)
@@ -171,7 +201,7 @@ func _process(delta: float) -> void:
 func _process_lost(delta: float) -> void:
 	if dormant:
 		return
-	var interval := call_interval * lerpf(1.0, 0.5, ease) if singer else call_interval
+	var interval := call_interval * lerpf(1.0, 0.5, attunement) if singer else call_interval
 	_call_timer -= delta
 	if _call_timer <= 0.0 and not hush:
 		_call_timer = interval * randf_range(0.85, 1.2)
@@ -190,13 +220,15 @@ func _process_lost(delta: float) -> void:
 		Need.WARMTH:
 			if not _warm:
 				var near := player != null and player.global_position.distance_to(global_position) <= warmth_radius
-				var duration := warmth_duration * lerpf(1.0, 0.55, ease)
+				var duration := warmth_duration * lerpf(1.0, 0.55, attunement)
 				if near:
+					begin_interaction_tracking()
 					_warmth = minf(_warmth + delta / duration, 1.0)
 					if _warmth >= 1.0:
 						_warm = true
 						_hit_flash = 1.0
-						_set_emote("<3", 1.5)
+						play_interaction_feedback("progress")
+						_set_emote("♥", 1.5)
 						_play_voice(note, -4.0)
 				else:
 					_warmth = maxf(_warmth - delta / (duration * 2.0), 0.0)
@@ -209,8 +241,9 @@ func _process_nervous(delta: float) -> void:
 		return
 	var distance := player.global_position.distance_to(global_position)
 	var speed: float = (player.get("velocity") as Vector2).length() if "velocity" in player else 0.0
-	var threshold := lerpf(140.0, 210.0, ease)
+	var threshold := lerpf(140.0, 210.0, attunement)
 	if distance < NERVOUS_RADIUS and speed > threshold:
+		begin_interaction_tracking()
 		_tension = minf(_tension + delta * 1.3, 1.0)
 	else:
 		_tension = maxf(_tension - delta * 0.45, 0.0)
@@ -220,7 +253,7 @@ func _process_nervous(delta: float) -> void:
 		_calm = 0.0
 		_fleeing = true
 		_flee_target = global_position + (global_position - player.global_position).normalized() * 170.0
-		_set_emote("!", 1.0)
+		play_interaction_feedback("negative", 0.8)
 		_add_stat("scares")
 		_play_voice(note, -6.0)
 		return
@@ -229,7 +262,8 @@ func _process_nervous(delta: float) -> void:
 		if _calm >= 1.0:
 			_warm = true
 			_hit_flash = 1.0
-			_set_emote("<3", 1.5)
+			play_interaction_feedback("progress")
+			_set_emote("♥", 1.5)
 			_play_voice(note, -4.0)
 	elif distance >= 125.0:
 		_calm = maxf(_calm - delta / (NERVOUS_CALM_TIME * 2.0), 0.0)
@@ -254,12 +288,13 @@ func _physics_process(delta: float) -> void:
 func _physics_cautious(delta: float) -> void:
 	var to_player := player.global_position - global_position
 	var player_velocity: Vector2 = player.get("velocity") if "velocity" in player else Vector2.ZERO
-	var threshold := cautious_speed * lerpf(1.0, 1.7, ease)
+	var threshold := cautious_speed * lerpf(1.0, 1.7, attunement)
 	var approaching := player_velocity.length() > threshold and player_velocity.dot(-to_player) > 0.0
 	if not _fleeing and to_player.length() < cautious_radius and approaching:
+		begin_interaction_tracking()
 		_fleeing = true
 		_flee_target = global_position - to_player.normalized() * 130.0
-		_set_emote("!", 1.0)
+		play_interaction_feedback("negative", 0.7)
 		_jolt = 0.6
 		_play_voice(note, -8.0)
 		_add_stat("scares")
@@ -272,6 +307,7 @@ func _physics_push(delta: float) -> void:
 	var player_velocity: Vector2 = player.get("velocity") if "velocity" in player else Vector2.ZERO
 	var touching := to_blob.length() < collision_radius + 28.0
 	if touching and player_velocity.dot(to_blob.normalized()) > 15.0:
+		begin_interaction_tracking()
 		velocity = to_blob.normalized() * maxf(player_velocity.length() * 0.95, 60.0)
 	else:
 		velocity = velocity.move_toward(Vector2.ZERO, 600.0 * delta)
@@ -301,7 +337,49 @@ func _move_toward_target(_delta: float, speed: float) -> void:
 		velocity = Vector2.ZERO
 
 
+## Adds an expressive symbol to every shared interaction reaction.
+func play_interaction_feedback(kind: String, strength: float = 1.0, with_voice: bool = false) -> void:
+	var priority := 0
+	var emote := ""
+	var duration := 0.0
+	match kind:
+		"progress":
+			priority = 1
+			emote = "?"
+			duration = 0.9
+		"negative":
+			priority = 2
+			emote = "!"
+			duration = 0.9
+		"completed":
+			priority = 3
+			emote = "♥"
+			duration = 1.4
+	if priority == 0:
+		return
+	var emote_is_blocked := _interaction_feedback_time > 0.0 and priority < _interaction_feedback_kind
+	super.play_interaction_feedback(kind, strength, with_voice)
+	if not emote_is_blocked:
+		_set_emote(emote, duration)
+
+
 # --- Ping reception -------------------------------------------------------------------
+
+func set_interaction_progress(total: int, completed: int) -> void:
+	interaction_pip_total = maxi(total, 0)
+	interaction_pip_done = clampi(completed, 0, interaction_pip_total)
+	queue_redraw()
+
+
+## Public interaction API: show a short creature emote without depending on internal state.
+func show_emote(symbol: String, duration: float = 1.0) -> void:
+	_set_emote(symbol, duration)
+
+
+## Public interaction API: play this blob's voice using its established note identity.
+func play_creature_voice(note_index: int, volume_db: float = -7.0) -> void:
+	_play_voice(note_index, volume_db)
+
 
 func set_dormant(value: bool) -> void:
 	dormant = value
@@ -316,10 +394,33 @@ func set_dormant(value: bool) -> void:
 func receive_ping_wave(wave: PingWave) -> void:
 	if wave.is_echo() or dormant:
 		return
+	var source := wave.get_source()
+	var is_player_ping := source != null and is_instance_valid(source) and source.is_in_group("player")
+	if is_player_ping:
+		var tone_names: Array[String] = []
+		for degree in wave.get_tone_indices():
+			tone_names.append(EchoNotes.name_for(degree))
+		var logged_interaction_id := group.interaction_id if group != null else _effective_interaction_id()
+		var logger := get_node_or_null("/root/PlaytestLogger")
+		if logger != null:
+			logger.call("record_event", "pingheard", {
+				"npc_id": _playtest_npc_id(),
+				"interaction_id": logged_interaction_id,
+				"tones": tone_names,
+				"charge_percent": wave.get_charge() * 100.0,
+			})
+		if state != State.FREED:
+			if group != null:
+				group.begin_interaction_tracking()
+			elif get_node_or_null("Interaction") == null:
+				begin_interaction_tracking()
 	_revealed = true
 	if state != State.FREED and (not visible or modulate.a < 0.5):
 		EchoMarker.spawn(global_position, _display_color(), body_radius, get_tree())
 		_echo_reveal = 2.2  # the blob itself shows up with its echo
+	if intercept_interaction_pings:
+		interaction_ping_wave_received.emit(wave)
+		return
 	var matched := wave.carries_pitch_class(_expected_note())
 	match state:
 		State.LOST:
@@ -352,10 +453,14 @@ func _on_lost_ping(wave: PingWave, matched: bool) -> void:
 		return
 	if not matched:
 		if need == Need.MELODY:
-			# Keep the progress; it just sings the note it is waiting for.
 			has_answered = true
 			_jolt = 0.6
+			play_interaction_feedback("negative")
 			_add_stat("wrong_notes")
+			if reset_melody_on_wrong_note:
+				_melody_step = 0
+				_play_voice(_expected_note_for(0), 0.0)
+				return
 			_play_voice(_expected_note(), 0.0)
 		else:
 			_answer()
@@ -371,16 +476,17 @@ func _on_lost_ping(wave: PingWave, matched: bool) -> void:
 				_stim_remaining = stim_window
 			_count_hit()
 		Need.GENTLE:
-			var max_charge := lerpf(gentle_max_charge, minf(gentle_max_charge + 0.3, 0.9), ease)
+			var max_charge := lerpf(gentle_max_charge, minf(gentle_max_charge + 0.3, 0.9), attunement)
 			if wave.get_charge() > max_charge:
 				hits = 0
 				_scared = 1.0
 				_fleeing = not anchored
 				_flee_target = global_position + (global_position - wave.global_position).normalized() * 90.0
-				_set_emote("!", 1.0)
+				play_interaction_feedback("negative", 0.9)
 				_add_stat("scares")
 				_play_voice(note, -6.0)
 			elif distance > gentle_distance:
+				play_interaction_feedback("negative", 0.45)
 				_set_emote("?", 1.2)
 			else:
 				_count_hit()
@@ -391,7 +497,8 @@ func _on_lost_ping(wave: PingWave, matched: bool) -> void:
 				_add_stat("gentle_approaches")
 				free_blob()
 			else:
-				_set_emote("...", 1.4)
+				play_interaction_feedback("negative", 0.45)
+				_set_emote("?", 1.2)
 				_play_voice(note, -10.0)
 		Need.NERVOUS:
 			if _warm:
@@ -399,16 +506,19 @@ func _on_lost_ping(wave: PingWave, matched: bool) -> void:
 			elif wave.get_charge() > 0.45 and distance < 450.0:
 				_tension = minf(_tension + 0.5, 1.0)
 				_jolt = 0.8
+				play_interaction_feedback("negative", 0.8)
 			else:
 				_set_emote("...", 1.2)
 		Need.WARMTH:
 			if _warm:
 				free_blob()
 			else:
-				_set_emote("...", 1.2)
+				play_interaction_feedback("negative", 0.4)
+				_set_emote("?", 1.0)
 		Need.MELODY:
 			_melody_step += 1
 			_hit_flash = 1.0
+			play_interaction_feedback("progress")
 			_play_voice(_expected_note_for(_melody_step - 1), -4.0)
 			if _melody_step >= melody.size():
 				free_blob()
@@ -420,6 +530,7 @@ func _count_hit() -> void:
 	if hits >= required_hits:
 		free_blob()
 	else:
+		play_interaction_feedback("progress")
 		_play_voice(note, -4.0)
 
 
@@ -436,15 +547,16 @@ func _expected_note_for(step: int) -> int:
 func startle() -> void:
 	_shy_remaining = shy_silence
 	_jolt = 1.0
-	_set_emote("!", 0.8)
+	play_interaction_feedback("negative")
+	_play_voice(note, -8.0)
 	_add_stat("startles")
 
 
 ## Chorus: a wave that reached only some of them. They stir, but wait for the others.
 func stir() -> void:
 	_jolt = 0.5
+	play_interaction_feedback("progress", 0.45)
 	group_mark = 1.0
-	_set_emote("...", 1.0)
 
 
 func wake_up() -> void:
@@ -456,6 +568,7 @@ func _wake() -> void:
 	state = State.WAKING
 	_shy_remaining = shy_silence
 	_hit_flash = 1.0
+	play_interaction_feedback("progress")
 	_play_voice(note, -8.0)
 
 
@@ -463,6 +576,7 @@ func _wake() -> void:
 func _answer() -> void:
 	has_answered = true
 	_jolt = 0.6
+	play_interaction_feedback("negative")
 	_add_stat("wrong_notes")
 	if need == Need.MELODY:
 		_sing_melody()
@@ -478,6 +592,9 @@ func _answer() -> void:
 func free_blob() -> void:
 	if state == State.FREED:
 		return
+	if group == null:
+		finish_interaction_tracking()
+	play_interaction_feedback("completed")
 	state = State.FREED
 	hits = required_hits
 	has_answered = true
@@ -488,11 +605,72 @@ func free_blob() -> void:
 	_hit_flash = 1.0
 	_call_timer = randf_range(3.0, 6.0)
 	_play_voice(note, 2.0)
+	_restore_local_color()
 	EchoMarker.spawn(global_position, _true_color, body_radius, get_tree(), true)
 	var game := get_node_or_null("/root/Game")
-	if game != null:
+	if game != null and area != "demo" and not blob_id.is_empty():
 		game.mark_freed(blob_id, note, area)
 	freed.emit(self)
+
+
+func begin_interaction_tracking(requested_id: String = "") -> void:
+	if not requested_id.is_empty():
+		interaction_id = requested_id
+	var tracking_id := _effective_interaction_id()
+	if _interaction_tracking_started or tracking_id.is_empty() or state == State.FREED or group != null:
+		return
+	var logger := get_node_or_null("/root/PlaytestLogger")
+	if logger == null or not bool(logger.call("is_session_active")):
+		return
+	_interaction_tracking_started = true
+	_playtest_interaction_id = tracking_id
+	logger.call("record_interaction_started", _playtest_interaction_id, [_playtest_npc_id()])
+
+
+func finish_interaction_tracking() -> void:
+	if not _interaction_tracking_started or _interaction_tracking_finished or _playtest_interaction_id.is_empty():
+		return
+	var logger := get_node_or_null("/root/PlaytestLogger")
+	if logger == null or not bool(logger.call("is_session_active")):
+		return
+	_interaction_tracking_finished = true
+	logger.call("record_interaction_finished", _playtest_interaction_id, [_playtest_npc_id()])
+
+
+func _playtest_npc_id() -> String:
+	if not blob_id.is_empty():
+		return blob_id
+	if group != null:
+		var member_index := group.members.find(self)
+		return "%s:%d" % [group.interaction_id, member_index + 1]
+	if not interaction_id.is_empty():
+		return interaction_id
+	return str(get_path())
+
+
+func _effective_interaction_id() -> String:
+	if not interaction_id.is_empty():
+		return interaction_id
+	match need:
+		Need.NOTE:
+			return "note_match"
+		Need.SHY:
+			return "quiet_after_ping"
+		Need.STIMULATED:
+			return "repeated_ping"
+		Need.GENTLE:
+			return "frightened_blob"
+		Need.CAUTIOUS:
+			return "careful_approach"
+		Need.WARMTH:
+			return "stay_nearby"
+		Need.MELODY:
+			return "note_sequence"
+		Need.PUSH:
+			return "push_home"
+		Need.NERVOUS:
+			return "calm_approach"
+	return ""
 
 
 func _set_freed_silently() -> void:
@@ -502,11 +680,19 @@ func _set_freed_silently() -> void:
 	_revealed = true
 	if need == Need.PUSH:
 		global_position = nest_position
+	_restore_local_color()
+
+
+func _restore_local_color() -> void:
+	var color_bloom := get_tree().get_first_node_in_group("color_bloom") as ColorBloom
+	if color_bloom != null:
+		color_bloom.restore_blob_area(global_position, note, body_radius, blob_id)
 
 
 ## Visual/audio "that didn't work out", used for expiring windows and broken melodies.
 func droop() -> void:
 	_droop = 1.0
+	play_interaction_feedback("negative", 0.8)
 	_play_voice(note, -12.0)
 
 
@@ -565,6 +751,8 @@ func _set_emote(text: String, duration: float) -> void:
 
 
 func _add_stat(key: String) -> void:
+	if area == "demo":
+		return
 	var game := get_node_or_null("/root/Game")
 	if game != null:
 		game.add_stat(key)
@@ -649,8 +837,39 @@ func _draw() -> void:
 		shake += Vector2(sin(_time * 55.0), cos(_time * 47.0)) * 1.6
 		draw_circle(Vector2.ZERO, body_radius + 10.0, Color(1, 1, 1, 0.08 + 0.05 * sin(_time * 12.0)))
 	var bob := Vector2(0.0, sin(_time * 3.0) * 2.0) if state == State.FREED else Vector2.ZERO
-	draw_set_transform(shake + bob + Vector2(0.0, _droop * 4.0))
+	var visual_offset := shake + bob + Vector2(0.0, _droop * 4.0)
+	var forward_scale := 1.0
+	var lateral_scale := 1.0
+	var dash_visual_direction := dash_charge_direction if dash_charging else dash_direction
+
+	if dash_visual_enabled and dash_charging:
+		var charge_compression := 0.25 + 0.75 * dash_charge
+		forward_scale = 1.0 - 0.28 * charge_compression
+		lateral_scale = forward_scale
+	elif dash_visual_enabled and dash_active:
+		var dash_phase := clampf(1.0 - dash_time_remaining / maxf(current_dash_duration, 0.001), 0.0, 1.0)
+		var charge_intensity := 0.25 + 0.75 * dash_charge
+		var compression := charge_intensity * (1.0 - _smooth_dash_fade(clampf(dash_phase / 0.48, 0.0, 1.0)))
+		var stretch := charge_intensity * _smooth_dash_fade(clampf((dash_phase - 0.24) / 0.5, 0.0, 1.0))
+		forward_scale = 1.0 - 0.48 * compression + 0.52 * stretch
+		lateral_scale = 1.0 + 0.32 * compression - 0.30 * stretch
+
+	if dash_visual_enabled:
+		_draw_dash_trail(visual_offset, dash_visual_direction, forward_scale, lateral_scale)
+		if dash_fully_charged:
+			_draw_dash_ripples(visual_offset)
+			_draw_dash_arrow(visual_offset)
+		draw_set_transform_matrix(_dash_visual_transform(
+			visual_offset,
+			dash_visual_direction,
+			forward_scale,
+			lateral_scale
+		))
+	else:
+		draw_set_transform(visual_offset)
+
 	super._draw()
+	draw_set_transform(visual_offset)
 	_draw_face()
 	draw_set_transform(Vector2.ZERO)
 
@@ -666,13 +885,16 @@ func _draw() -> void:
 	if state == State.LOST:
 		_draw_progress(shown)
 	elif state == State.WAKING:
+		_draw_interaction_pips(shown)
 		var calm := 1.0 - clampf(_shy_remaining / shy_silence, 0.0, 1.0)
 		_draw_meter(calm, shown.lightened(0.4))
 		_draw_small_text("%.0f s" % ceilf(_shy_remaining), Vector2(0, -body_radius - 22.0), Color(1, 1, 1, 0.85))
+	elif state == State.FREED and interaction_pip_total > 0:
+		_draw_interaction_pips(shown)
 
 	if _emote_time > 0.0:
 		var alpha := minf(_emote_time / 0.3, 1.0)
-		_draw_small_text(_emote, Vector2(body_radius * 0.7, -body_radius - 6.0), Color(1, 1, 1, alpha), 20)
+		_draw_small_text(_emote, Vector2(body_radius + 3.0, -body_radius - 6.0), Color(1, 1, 1, alpha), 20)
 
 	var show_name := (has_answered and not grey) or state == State.FREED or always_show_note_names
 	if show_name:
@@ -686,29 +908,44 @@ func _draw() -> void:
 
 
 ## Pips (counts) and rings (timers) so the player can always read what is happening.
+func _draw_interaction_pips(shown: Color) -> void:
+	var pip_total := interaction_pip_total
+	var pip_done := interaction_pip_done
+	if pip_total < 0:
+		if group != null:
+			pip_total = 1
+			pip_done = 1 if group_mark > 0.01 or state == State.WAKING else 0
+		else:
+			match need:
+				Need.NOTE, Need.GENTLE, Need.STIMULATED:
+					pip_total = maxi(required_hits, 1)
+					pip_done = hits
+				Need.MELODY:
+					pip_total = melody.size()
+					pip_done = _melody_step
+				Need.SHY:
+					pip_total = 1
+					pip_done = 1 if state == State.WAKING else 0
+				_:
+					pip_total = 1
+					pip_done = 0
+	if pip_total <= 0:
+		return
+	var spacing := 11.0
+	var start := -spacing * (pip_total - 1) * 0.5
+	for index in range(pip_total):
+		var at := Vector2(start + spacing * index, -body_radius - 12.0)
+		var pip_color := shown.lightened(0.4)
+		if need == Need.MELODY and index < melody.size() and (not grey or index < pip_done):
+			pip_color = EchoNotes.color_for(melody[index])
+		if index < pip_done:
+			draw_circle(at, 4.0, pip_color)
+		else:
+			draw_arc(at, 4.0, 0.0, TAU, 16, Color(pip_color, 0.6), 1.5, true)
+
+
 func _draw_progress(shown: Color) -> void:
-	var pip_total := 0
-	var pip_done := 0
-	match need:
-		Need.NOTE, Need.GENTLE, Need.STIMULATED:
-			if required_hits > 1:
-				pip_total = required_hits
-				pip_done = hits
-		Need.MELODY:
-			pip_total = melody.size()
-			pip_done = _melody_step
-	if pip_total > 0:
-		var spacing := 11.0
-		var start := -spacing * (pip_total - 1) * 0.5
-		for index in range(pip_total):
-			var at := Vector2(start + spacing * index, -body_radius - 12.0)
-			var pip_color := shown.lightened(0.4)
-			if need == Need.MELODY and (not grey or index < pip_done):
-				pip_color = EchoNotes.color_for(melody[index])
-			if index < pip_done:
-				draw_circle(at, 4.0, pip_color)
-			else:
-				draw_arc(at, 4.0, 0.0, TAU, 16, Color(pip_color, 0.6), 1.5, true)
+	_draw_interaction_pips(shown)
 	if need == Need.STIMULATED and _stim_remaining > 0.0:
 		_draw_meter(_stim_remaining / stim_window, Color(1.0, 0.85, 0.4))
 		_draw_small_text("%.0f s" % ceilf(_stim_remaining), Vector2(0, -body_radius - 26.0), Color(1, 0.9, 0.6, 0.9))
@@ -765,3 +1002,58 @@ func _draw_face() -> void:
 			draw_line(center - Vector2(3.5, 0), center + Vector2(3.5, 0), eye_color, 2.0, true)
 		else:
 			draw_circle(center + Vector2(0, 3.0), 2.6, eye_color)
+func _dash_visual_transform(origin: Vector2, direction: Vector2, forward: float, lateral: float) -> Transform2D:
+	var axis := direction.normalized()
+	if axis == Vector2.ZERO:
+		axis = Vector2.DOWN
+	var side := axis.orthogonal()
+	var basis_x := axis * axis.x * forward + side * side.x * lateral
+	var basis_y := axis * axis.y * forward + side * side.y * lateral
+	return Transform2D(basis_x, basis_y, origin)
+
+
+func _draw_dash_trail(origin: Vector2, direction: Vector2, forward: float, lateral: float) -> void:
+	if _dash_trail_intensity <= 0.001 or direction == Vector2.ZERO:
+		return
+	var axis := direction.normalized()
+	var side := axis.orthogonal()
+	for layer in range(4, 0, -1):
+		var trail := PackedVector2Array()
+		for index in range(POINT_COUNT):
+			var angle := TAU * float(index) / float(POINT_COUNT)
+			var irregularity := 1.0 + sin(angle * 3.0 + 0.4) * 0.035 + sin(angle * 5.0 - 1.0) * 0.018
+			var relative := Vector2.RIGHT.rotated(angle) * body_radius * irregularity
+			var point := origin
+			point += axis * relative.dot(axis) * (forward + 0.23)
+			point += side * relative.dot(side) * lateral
+			point -= axis * float(layer) * 6.5
+			trail.append(point)
+		var alpha := (0.07 + float(4 - layer) * 0.035) * _dash_trail_intensity
+		draw_colored_polygon(trail, Color(0.94, 0.98, 1.0, alpha))
+
+
+func _draw_dash_ripples(origin: Vector2) -> void:
+	for index in 2:
+		var phase := fposmod(_time * 1.25 + float(index) * 0.5, 1.0)
+		var radius := body_radius + 4.0 + phase * 15.0
+		draw_arc(origin, radius, 0.0, TAU, 48, Color(0.9, 0.95, 1.0, (1.0 - phase) * 0.22), 1.4, true)
+
+
+func _draw_dash_arrow(origin: Vector2) -> void:
+	var direction := dash_charge_direction.normalized()
+	if direction == Vector2.ZERO:
+		return
+	var side := direction.orthogonal()
+	var anchor := origin + direction * (body_radius + 9.0)
+	var tip := anchor + direction * 7.0
+	var head := tip - direction * 5.5
+	draw_line(anchor - direction * 5.0, tip, Color(0.12, 0.15, 0.18, 0.95), 4.0, true)
+	draw_line(head + side * 4.0, tip, Color(0.12, 0.15, 0.18, 0.95), 4.0, true)
+	draw_line(tip, head - side * 4.0, Color(0.12, 0.15, 0.18, 0.95), 4.0, true)
+	draw_line(anchor - direction * 5.0, tip, Color(0.94, 0.98, 1.0, 0.98), 2.0, true)
+	draw_line(head + side * 4.0, tip, Color(0.94, 0.98, 1.0, 0.98), 2.0, true)
+	draw_line(tip, head - side * 4.0, Color(0.94, 0.98, 1.0, 0.98), 2.0, true)
+
+
+func _smooth_dash_fade(value: float) -> float:
+	return value * value * (3.0 - 2.0 * value)

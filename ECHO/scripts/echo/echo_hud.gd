@@ -94,7 +94,7 @@ func _refresh_help() -> void:
 		_help_label.text = "\n".join([
 			"%s %s %s %s  mover     %s (manter)  devagar     %s  dash" % [_key("echo_up", "W"), _key("echo_left", "A"), _key("echo_down", "S"), _key("echo_right", "D"), _key("echo_slow", "Shift"), _key("echo_dash", "Espaço")],
 			"%s (manter e largar)  Ping — mais tempo = mais longe" % _key("echo_ping", "E"),
-			"%s–%s / roda  escolher nota     %s  acorde (5 blobs da mesma nota)" % [_key("echo_note_1", "1"), _key("echo_note_7", "7"), _key("echo_chord", "Q")],
+			"%s–8 / roda  escolher nota     %s  acorde (5 blobs da mesma nota)" % [_key("echo_note_1", "1"), _key("echo_chord", "Q")],
 			"%s  nomes das notas     %s  diálogo     %s  pausa / opções" % [_key("echo_note_names", "N"), _key("echo_dialogue", "Enter"), _key("echo_pause", "Esc")],
 			"H  esconder esta ajuda",
 		])
@@ -176,7 +176,7 @@ func _draw_note_strip() -> void:
 	var chord_pcs: Array[int] = []
 	for degree in chord_degrees:
 		chord_pcs.append(EchoNotes.pitch_class(degree))
-	for index in range(7):
+	for index in range(8):
 		var center := Vector2(slot_width * (index + 0.5), 30.0)
 		var color := EchoNotes.color_for(index)
 		var is_selected := index == selected_tone

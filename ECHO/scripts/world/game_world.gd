@@ -7,6 +7,8 @@ const PLAYER_SCENE: PackedScene = preload("res://scenes/player.tscn")
 const ENDING_SCRIPT: Script = preload("res://scripts/ui/ending_screen.gd")
 const PAUSE_SCRIPT: Script = preload("res://scripts/ui/pause_menu.gd")
 const DEBUG_SCRIPT: Script = preload("res://scripts/ui/debug_panel.gd")
+const DEMO_LAYOUT_SCRIPT: Script = preload("res://scripts/world/demo_layout.gd")
+const DEMO_CONTENT_SCRIPT: Script = preload("res://scripts/world/demo_content.gd")
 ## K is the black ink: once it is back, the Nascente turns deep black.
 const BLACK_NASCENTE := Color(0.11, 0.11, 0.13)
 ## Where K rests at the end: the top of the sanctum (where the touch stage happens).
@@ -14,6 +16,7 @@ const K_REST := Vector2(0, -150)
 const VASSAL_COLORS := {"C": Color(0.1, 0.85, 0.95), "M": Color(0.95, 0.22, 0.66), "Y": Color(1.0, 0.9, 0.15)}
 
 var geometry: WorldGeometry
+@export var demo_mode := false
 var player: PlayerController
 var emitter: PingEmitter
 var fov: EchoFov
@@ -24,6 +27,7 @@ var dialogue: DialogueBox
 var k_body: VassalBody
 var vassals: Dictionary = {}
 var current_region := ""
+var _demo_dark_zones: Array = []
 
 var _game: Node
 var _creatures: Node2D
@@ -31,6 +35,7 @@ var _area_blobs: Dictionary = {"clearing": [], "vista": [], "som": [], "tato": [
 var _clearing_gate: MembraneGate
 var _sanctum_gate: MembraneGate
 var _chord_mode := false
+var _debug_chords_enabled := false
 var _final_stage := -1
 var _final_fragments: Array[EchoBlob] = []
 var _final_trio: EchoBlobGroup
@@ -68,30 +73,48 @@ var _vision_boost := 0.0
 
 
 func _ready() -> void:
+	add_to_group("game_world")
 	_game = get_node("/root/Game")
+	var ost_stream := load("res://assets/audio/music/placeholder_ost.mp3") as AudioStreamMP3
+	if ost_stream != null:
+		ost_stream.loop = true
+		var ost_player := AudioStreamPlayer.new()
+		ost_player.name = "PlaceholderOST"
+		ost_player.stream = ost_stream
+		ost_player.volume_db = -14.0
+		add_child(ost_player)
+		ost_player.play()
+	_creatures = Node2D.new()
+	_creatures.name = "Creatures"
+	_creatures.y_sort_enabled = true
+	add_child(_creatures)
 	geometry = WorldGeometry.new()
 	geometry.name = "Geometry"
+	geometry.depth_sort_parent = _creatures
 	add_child(geometry)
-	var layout := WorldLayout.regions()
-	if _game.is_vassal_freed("K"):
+	var layout: Array = DEMO_LAYOUT_SCRIPT.regions() if demo_mode else WorldLayout.regions()
+	if not demo_mode and _game.is_vassal_freed("K"):
 		for region in layout:
 			if region["name"] == "hub":
 				region["floor_color"] = BLACK_NASCENTE
 	geometry.build(layout)
-	_scatter_flora()
+	if demo_mode:
+		_demo_dark_zones = geometry.region_data("demo").get("dark_zones", [])
+	_spawn_currents()
+	if not demo_mode:
+		_scatter_flora()
 	grading = ColorGrading.new()
 	add_child(grading)
-	var rects: Array = []
-	for area in ["vista", "som", "tato"]:
-		rects.append(_region_rect(area))
+	var rects: Array = [Rect2(-2000.0, -1600.0, 4000.0, 3200.0)] if demo_mode else []
+	if not demo_mode:
+		for area in ["vista", "som", "tato"]:
+			rects.append(_region_rect(area))
 	grading.set_area_rects(rects)
 	bloom = ColorBloom.new()
 	bloom.name = "Bloom"
 	add_child(bloom)
-	bloom.build(geometry)
-	_creatures = Node2D.new()
-	_creatures.name = "Creatures"
-	add_child(_creatures)
+	if not demo_mode:
+		bloom.build(geometry)
 	var ping_layer := CanvasLayer.new()
 	ping_layer.name = "PingLayer"
 	ping_layer.layer = 2
@@ -103,10 +126,41 @@ func _ready() -> void:
 	fov = EchoFov.new()
 	fov.name = "Fog"
 	fov.target = player
+	fov.add_to_group("player_fov")
 	add_child(fov)
 	fov.set_world_segments(geometry.segments)
 	hud = EchoHud.new()
 	add_child(hud)
+	if demo_mode:
+		EchoBlob.hush = false
+
+		#Intro setup
+		var demo_intro := DemoIntro.new()
+		demo_intro.setup(player, emitter)
+		add_child(demo_intro)
+
+		#Lock player actions
+		player.controls_enabled = false
+		emitter.input_enabled = false
+
+		_pause_menu = PAUSE_SCRIPT.new()
+		add_child(_pause_menu)
+		var playtest_logger := get_node_or_null("/root/PlaytestLogger")
+		if playtest_logger != null:
+			var status_signal: Signal = playtest_logger.get("session_status")
+			if not status_signal.is_connected(_on_playtest_session_status):
+				status_signal.connect(_on_playtest_session_status)
+			playtest_logger.call("start_session")
+		emitter.ping_tone_changed.connect(func(_index: int, _name: String, _frequency: float) -> void: _apply_tone())
+		_apply_tone()
+		var demo_content: Node = DEMO_CONTENT_SCRIPT.new()
+		demo_content.set("creatures", _creatures)
+		demo_content.set("geometry", geometry)
+		demo_content.set("player", player)
+		demo_content.set("currents", currents)
+		add_child(demo_content)
+		demo_content.call("build")
+		return
 	dialogue = DialogueBox.new()
 	add_child(dialogue)
 	dialogue.finished.connect(_on_dialogue_finished)
@@ -116,7 +170,6 @@ func _ready() -> void:
 	debug_panel.set("world", self)
 	add_child(debug_panel)
 
-	_spawn_currents()
 	_spawn_clearing()
 	for area in _game.AREAS:
 		for spec in SetPieces.for_area(area):
@@ -157,6 +210,19 @@ func _ready() -> void:
 		])
 	elif _game.progress["clearing_done"]:
 		hud.show_message(_region_title(geometry.region_at(player.global_position)), 3.0)
+
+
+func _exit_tree() -> void:
+	if not demo_mode:
+		return
+	var playtest_logger := get_node_or_null("/root/PlaytestLogger")
+	if playtest_logger != null:
+		playtest_logger.call("end_session", false)
+
+
+func _on_playtest_session_status(message: String, _active: bool, _run_number: int) -> void:
+	if hud != null and is_instance_valid(hud):
+		hud.show_message(message, 6.0)
 
 
 func _key(action: String) -> String:
@@ -215,19 +281,26 @@ func _spawn_player() -> void:
 	player = PLAYER_SCENE.instantiate() as PlayerController
 	player.name = "Player"
 	player.collision_mask = 3
-	var start: Vector2 = geometry.region_data("clearing")["markers"]["start"]
-	if _game.progress["clearing_done"]:
-		start = geometry.region_data("hub")["markers"]["test_start"]
+	var start: Vector2
+	if demo_mode:
+		start = geometry.region_data("demo")["markers"]["start"]
+	else:
+		start = geometry.region_data("clearing")["markers"]["start"]
+		if _game.progress["clearing_done"]:
+			start = geometry.region_data("hub")["markers"]["test_start"]
 	player.position = start
-	add_child(player)
+	player.add_to_group("player")
+	_creatures.add_child(player)
 	var camera := Camera2D.new()
+	camera.process_callback = Camera2D.CAMERA2D_PROCESS_PHYSICS
+	camera.set_script(load("res://scripts/player_camera_feel.gd"))
 	camera.zoom = Vector2(1.15, 1.15)
 	camera.position_smoothing_enabled = true
 	camera.position_smoothing_speed = 6.0
 	player.add_child(camera)
 	camera.make_current()
 	emitter = player.get_node("PingEmitter") as PingEmitter
-	emitter.tone_count = 7
+	emitter.tone_count = 8
 	emitter.chord_range_factor = 0.6  # chords carry three notes but reach less far
 	var preview := emitter.get_node_or_null("TonePreview") as AudioStreamPlayer
 	if preview != null:
@@ -235,7 +308,7 @@ func _spawn_player() -> void:
 	player.collision_mask = 2 | 1 | WorldGeometry.WATER_LAYER
 	# A longer dash than the lab default: currents are crossed with it.
 	player.max_dash_speed = 1000.0
-	player.max_dash_duration = 0.32
+	player.max_dash_duration = 0.40
 	EchoBlob.player = player
 	EchoBlob.always_show_note_names = _game.settings["note_names_always"]
 
@@ -430,6 +503,9 @@ func _spawn_gates() -> void:
 # --- Frame update -----------------------------------------------------------------------
 
 func _process(delta: float) -> void:
+	if demo_mode:
+		_update_demo_fog(delta)
+		return
 	var region := geometry.region_at(player.global_position)
 	if region != "" and region != current_region:
 		_enter_region(region)
@@ -476,6 +552,42 @@ func _region_title(region: String) -> String:
 	return data.get("title", "")
 
 
+func is_in_demo_dark_zone(point: Vector2) -> bool:
+	for zone in _demo_dark_zones:
+		var polygon: PackedVector2Array = zone
+		if polygon.size() >= 3 and Geometry2D.is_point_in_polygon(point, polygon):
+			return true
+	return false
+
+
+## Generic dark-zone query used by reusable blob guidance interactions.
+func is_in_dark_zone(point: Vector2) -> bool:
+	return is_in_demo_dark_zone(point)
+
+
+func _player_ping_is_propagating() -> bool:
+	for candidate in get_tree().get_nodes_in_group("active_ping_waves"):
+		if not candidate is PingWave:
+			continue
+		var wave := candidate as PingWave
+		if not wave.is_echo() and wave.get_source() == player and wave.is_propagating():
+			return true
+	return false
+
+
+func _update_demo_fog(delta: float) -> void:
+	if fov == null or player == null or geometry == null:
+		return
+	var target_vision := 260.0
+	var target_opacity := 0.7
+	if is_in_demo_dark_zone(player.global_position):
+		target_vision = 95.0 if _player_ping_is_propagating() else 85.0
+		target_opacity = 0.97
+	var blend := 1.0 - exp(-delta * 2.0)
+	fov.vision_radius = lerpf(fov.vision_radius, target_vision, blend)
+	fov.fog_opacity = lerpf(fov.fog_opacity, target_opacity, blend)
+
+
 func _update_theme(delta: float) -> void:
 	var vision := 260.0
 	var opacity := 0.7
@@ -487,9 +599,9 @@ func _update_theme(delta: float) -> void:
 			vision = 300.0
 			opacity = 0.58
 		"vista":
-			var ease := _area_ease("vista")
-			vision = lerpf(85.0, 250.0, ease)
-			opacity = lerpf(0.97, 0.86, ease)
+			var area_attunement := _area_ease("vista")
+			vision = lerpf(85.0, 250.0, area_attunement)
+			opacity = lerpf(0.97, 0.86, area_attunement)
 			if _game.is_vassal_freed("Y"):
 				vision = 290.0
 				opacity = 0.66  # the light came back to the caves
@@ -537,11 +649,11 @@ func _area_complete(area: String) -> bool:
 
 func _refresh_area_ease() -> void:
 	for area in ["vista", "som", "tato"]:
-		var ease := _area_ease(area)
+		var area_attunement := _area_ease(area)
 		for blob in _area_blobs[area]:
-			blob.ease = ease
+			blob.attunement = area_attunement
 			# Hearing area: once you are attuned enough, blobs vibrate when your note matches.
-			blob.resonance_hint = area == "som" and ease >= 0.35
+			blob.resonance_hint = area == "som" and area_attunement >= 0.35
 	var c: VassalBody = vassals.get("C")
 	if c != null:
 		c.resonance_hint = _area_ease("som") >= 0.35
@@ -560,7 +672,7 @@ func _update_status() -> void:
 			cmy.append(letter if _game.is_vassal_freed(letter) else "·")
 		lines.append("Cores: " + " ".join(cmy))
 	if _game.test_mode:
-		lines.append("[TESTE] F8 painel de debug")
+		lines.append("[TESTE] B painel de debug")
 	hud.set_status("\n".join(lines))
 
 
@@ -570,7 +682,7 @@ func _apply_tone() -> void:
 	var tone := emitter.ping_tone_index
 	emitter.ping_color = EchoNotes.color_for(tone)
 	var extras := PackedInt32Array()
-	if _chord_mode and _game.is_chord_unlocked(EchoNotes.pitch_class(tone)):
+	if _chord_mode and (_debug_chords_enabled or _game.is_chord_unlocked(EchoNotes.pitch_class(tone))):
 		extras = EchoNotes.triad_extras(tone)
 	emitter.chord_tone_indices = extras
 	var colors: Array[Color] = []
@@ -582,10 +694,10 @@ func _apply_tone() -> void:
 
 func _toggle_chord() -> void:
 	var pc := EchoNotes.pitch_class(emitter.ping_tone_index)
-	if _game.unlocked_chords().is_empty():
+	if not _debug_chords_enabled and _game.unlocked_chords().is_empty():
 		hud.show_message("Ainda não conheces acordes: ajuda 5 blobs da mesma nota.", 3.0)
 		return
-	if not _game.is_chord_unlocked(pc):
+	if not _debug_chords_enabled and not _game.is_chord_unlocked(pc):
 		var known: Array[String] = []
 		for root in _game.unlocked_chords():
 			known.append(EchoNotes.chord_name_for(root))
@@ -593,7 +705,8 @@ func _toggle_chord() -> void:
 		return
 	_chord_mode = not _chord_mode
 	_apply_tone()
-	emitter.play_note_preview(-1)  # hear the chord (or the single note) right away
+	emitter.stop_note_preview()
+	hud.show_message("Modo de acorde" if _chord_mode else "Modo de nota única", 1.5)
 
 
 func _on_chord_unlocked(pc: int) -> void:
@@ -615,8 +728,20 @@ func _on_player_ping(_origin: Vector2, is_echo: bool, _charge: float, _tone: int
 	if not _game.progress["clearing_done"]:
 		_say_once("first_ping", [
 			"Isso. O ping viaja, bate nas paredes... e tudo o que toca responde.",
-			"Escolhe a nota com %s a %s, ou com a roda do rato. Cada nota tem uma cor." % [_key("echo_note_1"), _key("echo_note_7")],
+			"Escolhe a nota com 1 a 8, ou com a roda do rato. Cada nota tem uma cor." ,
 		])
+
+
+func _input(event: InputEvent) -> void:
+	if not (demo_mode or _game.test_mode):
+		return
+	if not (event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_B):
+		return
+	if _debug_chords_enabled:
+		return
+	_debug_chords_enabled = true
+	_apply_tone()
+	hud.show_message("Acordes desbloqueados para debug · Q alterna os modos.", 3.0)
 
 
 # --- Blob events ------------------------------------------------------------------------
@@ -825,13 +950,13 @@ func _say_once(key: String, lines: Array, speaker: String = "K") -> void:
 func _update_proximity_comments() -> void:
 	if dialogue.is_busy() or not current_region in _game.AREAS:
 		return
-	var position := player.global_position
+	var player_position := player.global_position
 	var letter: String = _game.AREA_VASSAL[current_region]
 	var vassal: VassalBody = vassals[letter]
-	if not vassal.awake and not vassal.completed and vassal.global_position.distance_to(position) < 520.0:
+	if not vassal.awake and not vassal.completed and vassal.global_position.distance_to(player_position) < 520.0:
 		companion.on_near_sleeping_vassal(current_region)
 		return
-	if vassal.awake and not vassal.completed and vassal.global_position.distance_to(position) < 650.0:
+	if vassal.awake and not vassal.completed and vassal.global_position.distance_to(player_position) < 650.0:
 		if not _game.dialogue_seen("meet_" + letter):
 			# The first vassal you meet (asleep or awake) comes with what vassals are.
 			var lines: Array = companion.vassal_intro_lines()
@@ -840,13 +965,13 @@ func _update_proximity_comments() -> void:
 			_say_once("meet_" + letter, lines)
 		return
 	for blob in _area_blobs[current_region]:
-		if blob.state == EchoBlob.State.LOST and not blob.dormant and blob.visible and blob.global_position.distance_to(position) < 330.0:
+		if blob.state == EchoBlob.State.LOST and not blob.dormant and blob.visible and blob.global_position.distance_to(player_position) < 330.0:
 			if not _game.dialogue_seen("need_%d" % blob.need):
 				companion.on_first_need(blob.need)
 				if dialogue.is_busy():
 					return
 	for spot in _set_piece_spots:
-		if spot[2] == current_region and (spot[1] as Vector2).distance_to(position) < 360.0:
+		if spot[2] == current_region and (spot[1] as Vector2).distance_to(player_position) < 360.0:
 			companion.on_near_set_piece(spot[0])
 			return
 
@@ -1096,6 +1221,21 @@ func resume_after_ending() -> void:
 # --- Input ------------------------------------------------------------------------------
 
 func _unhandled_input(event: InputEvent) -> void:
+	if demo_mode and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F10:
+		var playtest_logger := get_node_or_null("/root/PlaytestLogger")
+		if playtest_logger != null:
+			if event.ctrl_pressed:
+				playtest_logger.call("open_log_directory")
+			else:
+				playtest_logger.call("toggle_session")
+		get_viewport().set_input_as_handled()
+		return
+	if demo_mode and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_R:
+		var viewport := get_viewport()
+		if viewport != null:
+			viewport.set_input_as_handled()
+		get_tree().reload_current_scene()
+		return
 	if event.is_action_pressed("echo_chord"):
 		_toggle_chord()
 	elif event.is_action_pressed("echo_note_names"):
@@ -1116,7 +1256,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 
-# --- DEBUG (F8 panel; testing only) --------------------------------------------------------
+# --- DEBUG (B panel; testing only) ---------------------------------------------------------
 
 func _walkable_near(target: Vector2, distance: float) -> Vector2:
 	for ring in [distance, distance * 0.6, distance * 1.4]:

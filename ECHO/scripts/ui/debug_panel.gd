@@ -1,5 +1,5 @@
 extends CanvasLayer
-## DEBUG panel (F8, in game). For testing only; remove or hide for the final build.
+## DEBUG panel (B, in game). For testing only; remove or hide for the final build.
 
 var world: Node
 var _root: PanelContainer
@@ -26,7 +26,7 @@ func _ready() -> void:
 	column.add_theme_constant_override("separation", 4)
 	_root.add_child(column)
 	var title := Label.new()
-	title.text = "DEBUG (F8)  — só para testes"
+	title.text = "DEBUG (B)  — só para testes"
 	title.add_theme_color_override("font_color", Color(1, 0.75, 0.45))
 	column.add_child(title)
 	_section(column, "Ir para")
@@ -83,6 +83,6 @@ func _button(parent: Node, text: String, action: Callable) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).physical_keycode == KEY_F8:
+	if event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).physical_keycode == KEY_B:
 		_root.visible = not _root.visible
 		get_viewport().set_input_as_handled()

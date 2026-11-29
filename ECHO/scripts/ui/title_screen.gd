@@ -1,8 +1,8 @@
 extends Control
-## Title screen: new game, continue, options, test shortcuts, quit.
+## Title screen: Demo, options, and quit; campaign entries are kept hidden for now.
 
 const WORLD_SCENE := "res://scenes/world/game_world.tscn"
-const ARENA_SCENE := "res://scenes/interaction_test_arena.tscn"
+const DEMO_SCENE := "res://scenes/world/demo_world.tscn"
 
 var _time := 0.0
 var _blobs: Array = []  # [position, velocity, colour, radius]
@@ -35,17 +35,24 @@ func _ready() -> void:
 	if game.has_save():
 		var continue_button := UiStyle.button("Continuar")
 		continue_button.pressed.connect(_continue)
+		continue_button.visible = false
+		continue_button.focus_mode = Control.FOCUS_NONE
 		column.add_child(continue_button)
 	var new_button := UiStyle.button("Novo jogo")
 	new_button.pressed.connect(_new_game)
+	new_button.visible = false
+	new_button.focus_mode = Control.FOCUS_NONE
 	column.add_child(new_button)
+	var demo_button := UiStyle.button("Demo")
+	demo_button.pressed.connect(_open_demo)
+	column.add_child(demo_button)
 	var options := UiStyle.button("Opções")
 	options.pressed.connect(func() -> void: add_child(OptionsMenu.new()))
 	column.add_child(options)
 	var quit := UiStyle.button("Sair")
 	quit.pressed.connect(func() -> void: get_tree().quit())
 	column.add_child(quit)
-	(column.get_child(3) as Button).grab_focus.call_deferred()
+	demo_button.grab_focus.call_deferred()
 
 	# TEST shortcuts (will not exist in the final game).
 	var test_box := VBoxContainer.new()
@@ -57,6 +64,7 @@ func _ready() -> void:
 	test_box.offset_top = -120.0
 	test_box.offset_right = -16.0
 	test_box.offset_bottom = -16.0
+	test_box.visible = false
 	add_child(test_box)
 	var test_label := Label.new()
 	test_label.text = "TESTE (não fica no jogo final)"
@@ -67,10 +75,6 @@ func _ready() -> void:
 	skip.text = "Saltar a Clareira"
 	skip.pressed.connect(_test_skip_clearing)
 	test_box.add_child(skip)
-	var arena := Button.new()
-	arena.text = "Laboratório original (arena)"
-	arena.pressed.connect(func() -> void: get_tree().change_scene_to_file(ARENA_SCENE))
-	test_box.add_child(arena)
 
 
 func _new_game() -> void:
@@ -87,6 +91,12 @@ func _continue() -> void:
 	game.test_mode = false
 	if game.load_game():
 		get_tree().change_scene_to_file(WORLD_SCENE)
+
+
+func _open_demo() -> void:
+	var game := get_node("/root/Game")
+	game.test_mode = false
+	get_tree().change_scene_to_file(DEMO_SCENE)
 
 
 func _test_skip_clearing() -> void:

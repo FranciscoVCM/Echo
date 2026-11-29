@@ -1,7 +1,7 @@
 shader_type canvas_item;
 render_mode unshaded;
-// Fog of war for the Echo world. Based on field_of_view.gdshader (wall-blocked visibility
-// polygon + radius), plus soft light sources (e.g. freed blobs in the dark caves).
+// Wall-blocked visibility polygon with a soft radius and local light sources, such as
+// freed blobs revealing parts of the dark caves.
 
 const int MAX_POINTS = 384;
 const int MAX_LIGHTS = 48;

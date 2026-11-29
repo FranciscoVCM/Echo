@@ -1,15 +1,18 @@
 class_name WorldGeometry
 extends Node2D
-## Builds the organic world from layout data (see WorldLayout):
-##   walkable = union(rooms, corridors) - union(rocks, ridges)
-## The resulting outlines never intersect, so they are used directly for collision
-## (segments, layer 2: blocks movement, vision and Ping), the fog of war, and for the
-## procedural generator's checks (walkable spots, line of sight).
+
+const EXTRUDED_OBSTACLE_SCRIPT: Script = preload("res://scripts/world/extruded_world_obstacle.gd")
+const EXTRUDED_CONTOUR_SCRIPT: Script = preload("res://scripts/world/extruded_world_contour.gd")
+## Builds the organic world from layout data. The physical contours remain at ground level;
+## a separate vision-only layer follows the raised rock tops.
 
 const GRID_CELL := 200.0
 const ROCK_COLOR := Color(0.075, 0.085, 0.10)
 const WATER_COLOR := Color(0.16, 0.30, 0.42)
-## Physics layer 4 (value 8): water blocks walking, but not Ping (layer 2) or vision.
+const OBSTACLE_EXTRUSION_HEIGHT := 16.0
+## Physics layer 5: vision-only top contours. Movement and Ping continue to use layer 2.
+const VISION_LAYER := 16
+## Physics layer 4 (value 8): water blocks walking, but not Ping or vision.
 const WATER_LAYER := 8
 
 var regions: Array = []  # Array of Dictionaries (see WorldLayout), plus "polygons"
@@ -21,8 +24,12 @@ var _rock_polygons: Array[PackedVector2Array] = []
 var _body: StaticBody2D
 var _outer_orientation := true
 var pool_polygons: Array[PackedVector2Array] = []
+## Y-sorted parent shared by actors and raised environment visuals.
+var depth_sort_parent: Node2D
+var _depth_obstacle_visuals: Array[Node2D] = []
+var _depth_contour_visuals: Array[Node2D] = []
 var _water_body: StaticBody2D
-var _time := 0.0
+var _vision_body: StaticBody2D
 
 
 func build(layout: Array) -> void:
@@ -31,8 +38,8 @@ func build(layout: Array) -> void:
 	pool_polygons.clear()
 	var floor_shapes: Array[PackedVector2Array] = []
 	var obstacle_shapes: Array[PackedVector2Array] = []
-	for region_data in layout:
-		var region: Dictionary = region_data.duplicate()
+	for region_definition in layout:
+		var region: Dictionary = region_definition.duplicate()
 		var polygons: Array[PackedVector2Array] = []
 		for room in region.get("rooms", []):
 			polygons.append(noisy_ellipse(room[0], room[1], room[2], room[3], room[4]))
@@ -42,7 +49,8 @@ func build(layout: Array) -> void:
 		region["polygons"] = polygons
 		floor_shapes.append_array(polygons)
 		for rock in region.get("rocks", []):
-			obstacle_shapes.append(noisy_ellipse(rock[0], rock[1], rock[1], 0.18, rock[2], 16))
+			var rock_polygon := noisy_ellipse(rock[0], rock[1], rock[1], 0.18, rock[2], 16)
+			obstacle_shapes.append(rock_polygon)
 		for pool in region.get("pools", []):
 			pool_polygons.append(noisy_ellipse(pool[0], pool[1], pool[2], 0.12, pool[3], 32))
 		for ridge in region.get("ridges", []):
@@ -65,6 +73,7 @@ func build(layout: Array) -> void:
 	_rock_polygons.append_array(hole_loops)
 	_rebuild_segments()
 	_build_collision()
+	_build_vision_collision()
 	_build_water()
 	_rebuild_drawing()
 
@@ -300,18 +309,66 @@ func _build_collision() -> void:
 	_body.collision_mask = 0
 	add_child(_body)
 	for loop in _all_loops():
-		var shape := CollisionPolygon2D.new()
-		shape.build_mode = CollisionPolygon2D.BUILD_SEGMENTS
-		var closed := loop.duplicate()
-		closed.append(loop[0])
-		shape.polygon = closed
-		_body.add_child(shape)
+		_add_segment_polygon(_body, loop, Vector2.ZERO)
+
+
+func _build_vision_collision() -> void:
+	if _vision_body != null:
+		_vision_body.queue_free()
+	_vision_body = StaticBody2D.new()
+	_vision_body.name = "WorldVisionGeometry"
+	_vision_body.collision_layer = VISION_LAYER
+	_vision_body.collision_mask = 0
+	add_child(_vision_body)
+	for loop in outer_loops:
+		var orientation := signed_area(loop)
+		var edge_offsets: Array[Vector2] = []
+		for index in range(loop.size()):
+			var point_a := loop[index]
+			var point_b := loop[(index + 1) % loop.size()]
+			var edge := point_b - point_a
+			var outward := Vector2(edge.y, -edge.x) if orientation >= 0.0 else Vector2(-edge.y, edge.x)
+			var offset := Vector2.UP * OBSTACLE_EXTRUSION_HEIGHT if outward.length_squared() > 0.001 and outward.normalized().y < -0.05 else Vector2.ZERO
+			edge_offsets.append(offset)
+		for index in range(loop.size()):
+			var edge_start := loop[index]
+			var edge_finish := loop[(index + 1) % loop.size()]
+			var offset: Vector2 = edge_offsets[index]
+			_add_vision_segment(edge_start + offset, edge_finish + offset)
+			var next_offset: Vector2 = edge_offsets[(index + 1) % loop.size()]
+			if offset != next_offset:
+				_add_vision_segment(edge_finish + offset, edge_finish + next_offset)
+	for polygon in _rock_polygons:
+		_add_segment_polygon(_vision_body, polygon, Vector2.UP * OBSTACLE_EXTRUSION_HEIGHT)
+
+
+func _add_segment_polygon(body: StaticBody2D, polygon: PackedVector2Array, offset: Vector2) -> void:
+	if polygon.size() < 3:
+		return
+	var shape := CollisionPolygon2D.new()
+	shape.build_mode = CollisionPolygon2D.BUILD_SEGMENTS
+	var projected := PackedVector2Array()
+	for point in polygon:
+		projected.append(point + offset)
+	projected.append(projected[0])
+	shape.polygon = projected
+	body.add_child(shape)
+
+
+func _add_vision_segment(point_a: Vector2, point_b: Vector2) -> void:
+	var shape := CollisionShape2D.new()
+	var segment := SegmentShape2D.new()
+	segment.a = point_a
+	segment.b = point_b
+	shape.shape = segment
+	_vision_body.add_child(shape)
 
 
 ## A solid obstacle added at runtime (PCG rocks, vassal pillars). Must lie inside the floor.
 func add_dynamic_obstacle(polygon: PackedVector2Array) -> void:
 	hole_loops.append(polygon)
 	_rock_polygons.append(polygon)
+	_add_segment_polygon(_vision_body, polygon, Vector2.UP * OBSTACLE_EXTRUSION_HEIGHT)
 	for index in range(polygon.size()):
 		_add_segment(polygon[index], polygon[(index + 1) % polygon.size()])
 	var shape := CollisionPolygon2D.new()
@@ -381,16 +438,16 @@ func region_at(point: Vector2) -> String:
 	return ""
 
 
-func set_floor_color(name: String, color: Color) -> void:
+func set_floor_color(region_name: String, color: Color) -> void:
 	for region in regions:
-		if region["name"] == name:
+		if region["name"] == region_name:
 			region["floor_color"] = color
 	_rebuild_drawing()
 
 
-func region_data(name: String) -> Dictionary:
+func region_data(region_name: String) -> Dictionary:
 	for region in regions:
-		if region["name"] == name:
+		if region["name"] == region_name:
 			return region
 	return {}
 
@@ -422,6 +479,7 @@ func _add_chunk(painter: Callable, above_grading: bool = false) -> Chunk:
 
 
 func _rebuild_drawing() -> void:
+	_clear_depth_obstacle_visuals()
 	if _chunks != null:
 		_chunks.queue_free()
 	_chunks = Node2D.new()
@@ -451,12 +509,60 @@ func _rebuild_drawing() -> void:
 		_add_rock_chunks(polygon)
 	for loop in outer_loops:
 		_add_rim_chunks(loop)
+		_add_world_contour_extrusions(loop)
 
 
 func _add_rock_chunks(polygon: PackedVector2Array) -> void:
-	if polygon.size() >= 3:
+	if polygon.size() >= 3 and depth_sort_parent != null:
+		var visual := EXTRUDED_OBSTACLE_SCRIPT.new() as Node2D
+		visual.set("extrusion_height", OBSTACLE_EXTRUSION_HEIGHT)
+		visual.call("configure", polygon)
+		depth_sort_parent.add_child(visual)
+		_depth_obstacle_visuals.append(visual)
+	elif polygon.size() >= 3:
 		_add_chunk(func(canvas: CanvasItem) -> void: canvas.draw_colored_polygon(polygon, ROCK_COLOR))
-	_add_rim_chunks(polygon)
+		_add_rim_chunks(polygon)
+
+
+func _add_world_contour_extrusions(loop: PackedVector2Array) -> void:
+	if depth_sort_parent == null or loop.size() < 3:
+		return
+	var orientation := signed_area(loop)
+	var path := PackedVector2Array()
+	for index in range(loop.size()):
+		var point_a := loop[index]
+		var point_b := loop[(index + 1) % loop.size()]
+		var edge := point_b - point_a
+		var outward := Vector2(edge.y, -edge.x) if orientation >= 0.0 else Vector2(-edge.y, edge.x)
+		if outward.length_squared() > 0.001 and outward.normalized().y < -0.05:
+			if path.is_empty():
+				path.append(point_a)
+			elif path[path.size() - 1].distance_to(point_a) > 0.1:
+				_add_contour_visual(path)
+				path = PackedVector2Array([point_a])
+			path.append(point_b)
+		elif not path.is_empty():
+			_add_contour_visual(path)
+			path = PackedVector2Array()
+	if not path.is_empty():
+		_add_contour_visual(path)
+
+
+func _add_contour_visual(path: PackedVector2Array) -> void:
+	if path.size() < 2:
+		return
+	var visual := EXTRUDED_CONTOUR_SCRIPT.new() as Node2D
+	visual.call("configure", path, OBSTACLE_EXTRUSION_HEIGHT)
+	depth_sort_parent.add_child(visual)
+	_depth_contour_visuals.append(visual)
+
+
+func _clear_depth_obstacle_visuals() -> void:
+	for visual in _depth_obstacle_visuals + _depth_contour_visuals:
+		if is_instance_valid(visual):
+			visual.queue_free()
+	_depth_obstacle_visuals.clear()
+	_depth_contour_visuals.clear()
 
 
 func _add_rim_chunks(loop: PackedVector2Array) -> void:

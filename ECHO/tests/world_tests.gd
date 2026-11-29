@@ -71,7 +71,7 @@ func _test_geometry_and_pcg() -> void:
 	var patterns_seen := {}
 	for seed_value in [1, 77, 2024, 31337, 9]:
 		var generator := EncounterGenerator.new(geometry, seed_value)
-		# The clearing already has Fá, Mi, Dó, Sol x2, Ré, Lá (as the game passes it in).
+		# The clearing already has F, E, C, G twice, D, and A (as the game passes it in).
 		# Clearing + the hand-made advanced challenges already exist (as the game passes them in).
 		var clearing_usage: Array[int] = [1, 1, 1, 1, 2, 1, 0]
 		var fixed_counts := {}

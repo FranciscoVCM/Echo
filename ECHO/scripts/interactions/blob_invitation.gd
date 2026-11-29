@@ -1,0 +1,135 @@
+class_name BlobInvitationInteraction
+extends BlobInteraction
+## A blob invites the player to follow it to a point of interest.
+
+enum Phase { IDLE, LEADING, WAITING, RETURNING, WAIT_FOR_REARM }
+
+@export var waypoints: Array[Vector2] = []
+@export var destination := Vector2.ZERO
+@export_range(40.0, 300.0, 5.0) var movement_speed := 120.0
+@export_range(40.0, 300.0, 5.0) var notice_radius := 120.0
+@export_range(100.0, 320.0, 10.0) var follow_distance := 220.0
+@export_range(60.0, 180.0, 5.0) var destination_radius := 65.0
+@export_range(0.3, 2.0, 0.1) var abandon_time := 1.0
+
+var phase: Phase = Phase.IDLE
+var _home := Vector2.ZERO
+var _target := Vector2.ZERO
+var _abandon_timer := 0.0
+var _waypoint_index := 0
+var _return_target_index := -1
+
+
+func _ready() -> void:
+	super._ready()
+	if blob == null:
+		return
+	_home = blob.global_position
+	_target = _home
+
+
+func _physics_process(delta: float) -> void:
+	if is_completed or blob == null:
+		return
+	match phase:
+		Phase.IDLE:
+			if _player_distance() <= notice_radius:
+				_begin_leading()
+		Phase.LEADING, Phase.WAITING:
+			_update_following(delta)
+			if is_completed:
+				return
+			if phase == Phase.LEADING:
+				_move_blob_toward(_target, movement_speed, delta)
+			elif phase == Phase.WAITING:
+				_stop_blob()
+		Phase.RETURNING:
+			if _player_distance() <= notice_radius:
+				_resume_leading()
+				_update_following(delta)
+				if phase == Phase.LEADING:
+					_move_blob_toward(_target, movement_speed, delta)
+				else:
+					_stop_blob()
+			else:
+				_update_returning(delta)
+		Phase.WAIT_FOR_REARM:
+			phase = Phase.IDLE
+			if _player_distance() <= notice_radius:
+				_begin_leading()
+
+
+func _on_ping_wave(wave: PingWave) -> void:
+	if is_completed or wave == null or wave.is_echo():
+		return
+	if phase == Phase.IDLE and wave.global_position.distance_to(blob.global_position) <= notice_radius:
+		_begin_leading()
+
+
+func _begin_leading() -> void:
+	if phase != Phase.IDLE or waypoints.is_empty() or player == null:
+		return
+	phase = Phase.LEADING
+	_start_interaction_tracking()
+	_waypoint_index = 0
+	_abandon_timer = 0.0
+	_target = waypoints[0]
+	_announce_invitation()
+
+
+func _resume_leading() -> void:
+	if waypoints.is_empty() or player == null:
+		return
+	phase = Phase.LEADING
+	_abandon_timer = 0.0
+	_waypoint_index = clampi(_return_target_index + 1, 0, waypoints.size() - 1)
+	_return_target_index = -1
+	_target = waypoints[_waypoint_index]
+	_announce_invitation()
+
+
+func _announce_invitation() -> void:
+	state = State.PROGRESSING
+	blob.play_interaction_feedback("progress", 0.45)
+	blob.show_emote("!", 0.9)
+	blob.play_creature_voice(blob.note, -10.0)
+
+
+func _update_following(delta: float) -> void:
+	if _player_distance() > follow_distance:
+		_abandon_timer += delta
+		if _abandon_timer >= abandon_time:
+			phase = Phase.RETURNING
+			_return_target_index = mini(_waypoint_index - 1, waypoints.size() - 1)
+			_target = waypoints[_return_target_index] if _return_target_index >= 0 else _home
+			_react_negative(0.35)
+		return
+
+	_abandon_timer = 0.0
+	if phase == Phase.LEADING and blob.global_position.distance_to(_target) <= 16.0:
+		_waypoint_index += 1
+		if _waypoint_index >= waypoints.size():
+			phase = Phase.WAITING
+			blob.show_emote("?", 0.8)
+		else:
+			_target = waypoints[_waypoint_index]
+	elif phase == Phase.WAITING and player != null:
+		if player.global_position.distance_to(destination) <= destination_radius:
+			_complete_interaction()
+
+
+func _update_returning(delta: float) -> void:
+	if blob.global_position.distance_to(_target) <= 16.0 and _return_target_index >= 0:
+		_return_target_index -= 1
+		_target = waypoints[_return_target_index] if _return_target_index >= 0 else _home
+	if _return_target_index < 0 and blob.global_position.distance_to(_home) <= 12.0:
+		_stop_blob()
+		phase = Phase.WAIT_FOR_REARM
+		_waypoint_index = 0
+		_return_target_index = -1
+	else:
+		_move_blob_toward(_target, movement_speed, delta)
+
+
+func _player_distance() -> float:
+	return blob.global_position.distance_to(player.global_position) if player != null else INF

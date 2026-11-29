@@ -61,8 +61,9 @@ func _draw() -> void:
 	for index in range(count):
 		var angle := rng.randf() * TAU
 		var distance := sqrt(rng.randf()) * spread
-		var position := Vector2.RIGHT.rotated(angle) * distance
+		var bulb_offset := Vector2.RIGHT.rotated(angle) * distance
 		var size := bulb_size * rng.randf_range(0.6, 1.3)
-		draw_circle(position + Vector2(0.0, size * 0.35), size, Color(0.0, 0.0, 0.0, 0.12))
-		draw_circle(position, size, tint.darkened(rng.randf_range(0.0, 0.25)))
-		draw_circle(position + Vector2(-size * 0.3, -size * 0.3), size * 0.35, Color(tint.lightened(0.35), 0.6))
+		draw_circle(bulb_offset + Vector2(0.0, size * 0.35), size, Color(0.0, 0.0, 0.0, 0.12))
+		draw_circle(bulb_offset, size, tint.darkened(rng.randf_range(0.0, 0.25)))
+		draw_circle(bulb_offset + Vector2(-size * 0.3, -size * 0.3), size * 0.35, Color(tint.lightened(0.35), 0.6))
+

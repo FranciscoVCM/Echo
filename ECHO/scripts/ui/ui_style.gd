@@ -3,10 +3,10 @@ extends RefCounted
 ## Shared look for menus.
 
 static func button(text: String) -> Button:
-	var button := Button.new()
-	button.text = text
-	button.custom_minimum_size = Vector2(320, 46)
-	button.add_theme_font_size_override("font_size", 19)
+	var styled_button := Button.new()
+	styled_button.text = text
+	styled_button.custom_minimum_size = Vector2(320, 46)
+	styled_button.add_theme_font_size_override("font_size", 19)
 	var normal := StyleBoxFlat.new()
 	normal.bg_color = Color(0.1, 0.11, 0.15, 0.85)
 	normal.border_color = Color(0.45, 0.45, 0.6, 0.6)
@@ -15,11 +15,11 @@ static func button(text: String) -> Button:
 	var hover := normal.duplicate() as StyleBoxFlat
 	hover.bg_color = Color(0.2, 0.2, 0.3, 0.95)
 	hover.border_color = Color(0.85, 0.85, 1.0, 0.9)
-	button.add_theme_stylebox_override("normal", normal)
-	button.add_theme_stylebox_override("hover", hover)
-	button.add_theme_stylebox_override("focus", hover)
-	button.add_theme_stylebox_override("pressed", hover)
-	return button
+	styled_button.add_theme_stylebox_override("normal", normal)
+	styled_button.add_theme_stylebox_override("hover", hover)
+	styled_button.add_theme_stylebox_override("focus", hover)
+	styled_button.add_theme_stylebox_override("pressed", hover)
+	return styled_button
 
 
 static func panel() -> StyleBoxFlat:

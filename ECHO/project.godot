@@ -19,6 +19,7 @@ config/features=PackedStringArray("4.6", "GL Compatibility")
 [autoload]
 
 Game="*res://scripts/core/game.gd"
+PlaytestLogger="*res://scripts/core/playtest_logger.gd"
 
 [display]
 
@@ -34,6 +35,7 @@ window/stretch/aspect="expand"
 
 2d_physics/layer_1="Actors"
 2d_physics/layer_2="Vision Occluders"
+2d_physics/layer_5="Projected Vision Contours"
 
 [physics]
 

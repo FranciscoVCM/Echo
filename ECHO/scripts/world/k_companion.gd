@@ -103,8 +103,8 @@ func _blob(blob_id: String) -> EchoBlob:
 	return null
 
 
-func _marker_position(name: String) -> Vector2:
-	return world.geometry.region_data("clearing")["markers"][name]
+func _marker_position(marker_name: String) -> Vector2:
+	return world.geometry.region_data("clearing")["markers"][marker_name]
 
 
 func current_step() -> Dictionary:

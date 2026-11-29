@@ -62,10 +62,10 @@ func _draw() -> void:
 	draw_rect(rect, color.darkened(0.35))
 	draw_rect(rect, color.lightened(0.1), false, 2.0)
 	var font := ThemeDB.fallback_font
-	var name := EchoNotes.name_for(note)
-	var width := font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
-	draw_string_outline(font, Vector2(-width * 0.5, 50), name, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 4, Color(0, 0, 0, 0.85))
-	draw_string(font, Vector2(-width * 0.5, 50), name, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, color.lightened(0.4))
+	var note_name := EchoNotes.name_for(note)
+	var width := font.get_string_size(note_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	draw_string_outline(font, Vector2(-width * 0.5, 50), note_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 4, Color(0, 0, 0, 0.85))
+	draw_string(font, Vector2(-width * 0.5, 50), note_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, color.lightened(0.4))
 	if _ring > 0.0:
 		for index in range(3):
 			var r := 30.0 + (1.0 - _ring) * 60.0 + index * 12.0

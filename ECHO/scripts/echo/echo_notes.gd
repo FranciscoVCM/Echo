@@ -3,8 +3,8 @@ extends RefCounted
 ## Shared note / colour / chord vocabulary for the Echo world.
 ##
 ## PROTOTYPE DEFAULT (reversible, NOT a confirmed group decision):
-## the seven natural notes map to the seven rainbow colours, Dó = red ... Si = violet.
-## The PingEmitter's 8th tone (C4, "Dó agudo") counts as Dó: blobs listen to the
+## the seven natural notes map to the seven rainbow colours, C = red ... B = violet.
+## The PingEmitter's 8th tone (C5, one octave above C4) counts as C: blobs listen to the
 ## pitch class, not the octave.
 ##
 ## "Degrees" are scale steps counted from C3 (0 = C3, 7 = C4, 9 = E4 ...). They can go

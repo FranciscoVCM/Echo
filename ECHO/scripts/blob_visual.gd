@@ -2,8 +2,9 @@ class_name BlobVisual
 extends Node2D
 ## Draws and animates the blob; PlayerController remains responsible for movement and collisions.
 
-# More points produce a smoother contour; slight radial variation avoids a perfect circle.
+# The existing renderer already uses a smooth spring-driven contour.
 const BODY_POINT_COUNT := 40
+const WALL_PROBE_COUNT := 12
 
 @onready var _controller: PlayerController = get_parent() as PlayerController
 
@@ -30,8 +31,25 @@ const BODY_POINT_COUNT := 40
 ## How much the body expands sideways during compression.
 @export_range(0.0, 0.6, 0.01) var wall_lateral_expansion: float = 0.38
 
+@export_category("Wall Probes")
+## Vision Occluders layer by default; blobs and other actors do not affect this visual response.
+@export_flags_2d_physics var wall_probe_collision_mask: int = 2
+## Rays reach just beyond the visual edge; pressure only grows as the player approaches a wall.
+@export_range(20.0, 80.0, 1.0) var wall_probe_length: float = 38.0
+@export_range(1.0, 40.0, 1.0) var wall_probe_response: float = 14.0
+@export_range(0.0, 1.0, 0.05) var wall_probe_influence: float = 0.75
+
 @export_category("Ping Feedback")
+@export_range(0.0, 0.24, 0.01) var maximum_ping_charge_compression := 0.14
+@export_range(0.0, 3.0, 0.1) var ping_charge_vibration := 0.8
+@export_range(0.0, 0.3, 0.01) var ping_release_expansion := 0.13
 @export_range(0.0, 2.0, 0.05) var tone_change_shake_strength := 0.65
+
+@export_category("Tone Change Ping")
+@export_range(0.05, 0.4, 0.01) var tone_change_ping_duration := 0.16
+@export_range(4.0, 32.0, 1.0) var tone_change_ping_expansion := 14.0
+@export_range(0.0, 1.0, 0.05) var tone_change_ping_opacity := 0.65
+@export_range(0.5, 5.0, 0.5) var tone_change_ping_width := 1.5
 
 @export_category("Dash Feedback Colors")
 ## Color of the dash trail.
@@ -75,6 +93,15 @@ var _dash_visual_stretch := 0.0
 var _dash_visual_intensity := 0.0
 var _charge_arrow_opacity := 0.0
 var _tone_jolt_remaining := 0.0
+var _tone_ping_remaining := 0.0
+var _tone_ping_index := 0
+var _last_impact_sequence := -1
+var _impact_squash := 0.0
+var _impact_squash_velocity := 0.0
+var _impact_direction := Vector2.DOWN
+var _wall_probes: Array[RayCast2D] = []
+var _wall_probe_directions: Array[Vector2] = []
+var _wall_probe_pressures: Array[float] = []
 @onready var _ping_emitter: PingEmitter = get_parent().get_node_or_null("PingEmitter") as PingEmitter
 
 
@@ -82,6 +109,7 @@ func _ready() -> void:
 	_initial_body_radius = body_radius
 	if _ping_emitter != null:
 		_ping_emitter.ping_tone_changed.connect(_on_ping_tone_changed)
+	_create_wall_probes()
 	# Store a slightly irregular resting radius so the blob does not look geometric.
 	for index in range(BODY_POINT_COUNT):
 		var angle := TAU * float(index) / float(BODY_POINT_COUNT)
@@ -95,12 +123,15 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_time += delta
 	_tone_jolt_remaining = maxf(_tone_jolt_remaining - delta, 0.0)
+	_tone_ping_remaining = maxf(_tone_ping_remaining - delta, 0.0)
 	if _controller != null:
 		var max_speed := _controller.movement.max_speed if _controller.movement != null else 1.0
+		var wall_pressure := _controller.wall_pressure_direction
+		wall_pressure += _sample_wall_probe_pressure(delta)
 		_update_movement_response(
 			_controller.velocity,
 			_controller.input_direction,
-			_controller.wall_pressure_direction,
+			wall_pressure,
 			max_speed,
 			delta
 		)
@@ -133,6 +164,64 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+func _create_wall_probes() -> void:
+	if _controller == null:
+		return
+
+	for index in range(WALL_PROBE_COUNT):
+		var angle := TAU * float(index) / float(WALL_PROBE_COUNT)
+		var direction := Vector2(cos(angle), sin(angle))
+		var ray := RayCast2D.new()
+		ray.name = "WallProbe%02d" % index
+		ray.collision_mask = wall_probe_collision_mask
+		ray.collide_with_areas = false
+		ray.collide_with_bodies = true
+		ray.target_position = direction * wall_probe_length
+		add_child(ray)
+		_wall_probes.append(ray)
+		_wall_probe_directions.append(direction)
+		_wall_probe_pressures.append(0.0)
+
+
+func _sample_wall_probe_pressure(delta: float) -> Vector2:
+	var velocity_direction := _controller.velocity.normalized()
+	var input_direction := _controller.input_direction.normalized()
+	var contact_distance := minf(_player_collision_radius(), wall_probe_length - 1.0)
+	var available_distance := maxf(wall_probe_length - contact_distance, 1.0)
+	var response := 1.0 - exp(-wall_probe_response * delta)
+	var pressure_sum := Vector2.ZERO
+
+	for index in range(_wall_probes.size()):
+		var ray := _wall_probes[index]
+		ray.force_raycast_update()
+		var target_pressure := 0.0
+		if ray.is_colliding():
+			var hit_distance := global_position.distance_to(ray.get_collision_point())
+			var proximity := clampf((wall_probe_length - hit_distance) / available_distance, 0.0, 1.0)
+			var direction := _wall_probe_directions[index]
+			var input_push := maxf(input_direction.dot(direction), 0.0)
+			var momentum_push := maxf(velocity_direction.dot(direction), 0.0)
+			target_pressure = _smooth_fade(proximity) * maxf(input_push, momentum_push * 0.75)
+
+		_wall_probe_pressures[index] = lerpf(
+			_wall_probe_pressures[index],
+			target_pressure,
+			response
+		)
+		pressure_sum += _wall_probe_directions[index] * _wall_probe_pressures[index]
+
+	return pressure_sum.limit_length(1.0) * wall_probe_influence
+
+
+func _player_collision_radius() -> float:
+	var collision_shape := _controller.get_node_or_null("CollisionShape2D") as CollisionShape2D
+	if collision_shape != null and collision_shape.shape is CircleShape2D:
+		var circle := collision_shape.shape as CircleShape2D
+		var scale_factor := maxf(absf(collision_shape.global_scale.x), absf(collision_shape.global_scale.y))
+		return circle.radius * scale_factor
+	return minf(body_radius * 0.65, wall_probe_length * 0.8)
+
+
 func _update_movement_response(
 	velocity: Vector2,
 	requested_direction: Vector2,
@@ -159,6 +248,15 @@ func _update_movement_response(
 	_wall_pressure_intensity = clampf(wall_pressure_direction.length(), 0.0, 1.0)
 	if _wall_pressure_intensity > 0.0:
 		_wall_pressure_direction = wall_pressure_direction.normalized()
+	if _controller != null:
+		if _controller.impact_feedback_sequence != _last_impact_sequence:
+			_last_impact_sequence = _controller.impact_feedback_sequence
+			_impact_direction = _controller.impact_feedback_direction.normalized()
+			_impact_squash = maxf(_impact_squash, _controller.impact_feedback_strength * 0.62)
+			_impact_squash_velocity = -_controller.impact_feedback_strength * 4.0
+	var impact_acceleration := -_impact_squash * 150.0 - _impact_squash_velocity * 20.0
+	_impact_squash_velocity += impact_acceleration * delta
+	_impact_squash = clampf(_impact_squash + _impact_squash_velocity * delta, -0.22, 0.85)
 	var is_charging_dash := _controller != null and _controller.dash_charging
 	# The visual front follows input immediately, except during radial dash charging.
 	if requested_direction != Vector2.ZERO:
@@ -221,6 +319,10 @@ func _update_contour(delta: float) -> void:
 		var wall_side := absf(radial.dot(_wall_pressure_direction.orthogonal()))
 		directional_shape -= wall_compression * _wall_pressure_intensity * pow(wall_forward, 2.0)
 		directional_shape += wall_lateral_expansion * _wall_pressure_intensity * pow(wall_side, 4.0)
+		var impact_forward := maxf(radial.dot(_impact_direction), 0.0)
+		var impact_side := absf(radial.dot(_impact_direction.orthogonal()))
+		directional_shape -= _impact_squash * 0.34 * impact_forward * impact_forward
+		directional_shape += _impact_squash * 0.2 * pow(impact_side, 4.0)
 		var wave := sin(angle * 3.0 + _time * (2.0 + _normalized_speed * 3.0)) * 0.035 * _normalized_speed
 		var target_radius := _base_radii[index] * size_scale * breathing * directional_shape * (1.0 + wave)
 		var radius_acceleration := (target_radius - _body_radii[index]) * stiffness
@@ -247,6 +349,11 @@ func _draw() -> void:
 		var vibration := Vector2(sin(_time * 61.0), cos(_time * 67.0)) * 0.8
 		for index in range(points.size()):
 			points[index] += vibration
+	elif _ping_emitter != null and _ping_emitter.ping_charging and _ping_emitter.ping_charge > 0.72:
+		var charge_progress := (_ping_emitter.ping_charge - 0.72) / 0.28
+		var vibration := Vector2(sin(_time * 31.0), cos(_time * 27.0)) * ping_charge_vibration * charge_progress
+		for index in range(points.size()):
+			points[index] += vibration
 	if _controller != null and _dash_trail_intensity > 0.001:
 		_draw_dash_trail(points)
 	var shadow := points.duplicate()
@@ -260,6 +367,7 @@ func _draw() -> void:
 	var closed_outline := points.duplicate()
 	closed_outline.append(points[0])
 	draw_polyline(closed_outline, outline_color, outline_width, true)
+	_draw_tone_change_ping()
 	_draw_full_charge_direction()
 	_draw_dash_meter()
 	_draw_ping_meter()
@@ -268,18 +376,32 @@ func _draw() -> void:
 func _apply_ping_deformation(points: PackedVector2Array) -> void:
 	if _ping_emitter == null:
 		return
-	var charge_scale := 1.0
+	var charge_compression := 0.0
 	if _ping_emitter.ping_charging:
-		charge_scale = 1.0 - _ping_emitter.ping_charge * 0.08
-	var horizontal_scale := 1.0 + _ping_emitter.ping_squash * 0.035
-	var vertical_scale := 1.0 - _ping_emitter.ping_squash * 0.07
+		charge_compression = _ping_emitter.ping_charge * maximum_ping_charge_compression
+	# Keep the loading pose radial so the body does not appear to turn toward a front.
+	var release_scale := 1.0 - _ping_emitter.ping_squash * ping_release_expansion
+	var body_scale := (1.0 - charge_compression) * release_scale
 	for index in range(points.size()):
-		var relative := (points[index] - _body_offset) * charge_scale
-		points[index] = _body_offset + Vector2(relative.x * horizontal_scale, relative.y * vertical_scale)
+		points[index] = _body_offset + (points[index] - _body_offset) * body_scale
 
 
-func _on_ping_tone_changed(_tone_index: int, _note_name: String, _frequency: float) -> void:
+func _draw_tone_change_ping() -> void:
+	if _tone_ping_remaining <= 0.0:
+		return
+	var progress := 1.0 - _tone_ping_remaining / maxf(tone_change_ping_duration, 0.001)
+	var eased_progress := smoothstep(0.0, 1.0, progress)
+	var radius := body_radius + 2.0 + eased_progress * tone_change_ping_expansion
+	var alpha := tone_change_ping_opacity * pow(1.0 - progress, 1.4)
+	var color := EchoNotes.color_for(_tone_ping_index)
+	draw_arc(_body_offset, radius, 0.0, TAU, 40, Color(color, alpha * 0.28), tone_change_ping_width * 3.0, true)
+	draw_arc(_body_offset, radius, 0.0, TAU, 40, Color(color, alpha), tone_change_ping_width, true)
+
+
+func _on_ping_tone_changed(tone_index: int, _note_name: String, _frequency: float) -> void:
 	_tone_jolt_remaining = 0.12
+	_tone_ping_index = tone_index
+	_tone_ping_remaining = tone_change_ping_duration
 
 
 func _apply_dash_deformation(points: PackedVector2Array) -> void:
@@ -341,14 +463,14 @@ func _draw_dash_meter() -> void:
 	if _controller == null or _controller.dash_cooldown_remaining <= 0.0:
 		return
 	var center := _body_offset + Vector2(-12.0, -body_radius - 14.0)
-	_draw_cooldown_meter(center, _controller.dash_cooldown_remaining, _controller.dash_cooldown)
+	_draw_cooldown_meter(center, _controller.dash_cooldown_remaining, _controller.dash_cooldown_duration)
 
 
 func _draw_ping_meter() -> void:
 	if _ping_emitter == null or _ping_emitter.ping_cooldown <= 0.0 or _ping_emitter.ping_cooldown_remaining <= 0.0:
 		return
 	var center := _body_offset + Vector2(12.0, -body_radius - 14.0)
-	_draw_cooldown_meter(center, _ping_emitter.ping_cooldown_remaining, _ping_emitter.ping_cooldown)
+	_draw_cooldown_meter(center, _ping_emitter.ping_cooldown_remaining, _ping_emitter.ping_cooldown_duration)
 
 
 func _draw_cooldown_meter(center: Vector2, remaining: float, duration: float) -> void:
@@ -402,3 +524,5 @@ func _draw_full_charge_direction() -> void:
 
 func _smooth_fade(value: float) -> float:
 	return value * value * (3.0 - 2.0 * value)
+
+

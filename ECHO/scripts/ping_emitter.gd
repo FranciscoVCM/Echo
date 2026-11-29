@@ -6,13 +6,23 @@ signal ping_emitted(origin: Vector2, is_echo: bool, charge: float, tone_index: i
 signal ping_received(source_position: Vector2, is_echo: bool)
 signal ping_received_details(source_position: Vector2, is_echo: bool, charge: float, tone_index: int, frequency: float, wave_id: int)
 signal ping_tone_changed(tone_index: int, note_name: String, frequency: float)
+signal ping_charge_started(tone_index: int)
+signal player_ping_released(tone_index: int, tone_indices: PackedInt32Array, charge: float, hold_seconds: float)
 
 const PING_WAVE_SCENE: PackedScene = preload("res://scenes/ping_wave.tscn")
-const PING_NOTE_NAMES := ["C3", "D3", "E3", "F3", "G3", "A3", "B3", "C4"]
+const PING_NOTE_NAMES := ["C4", "D4", "E4", "F4", "G4", "A4", "B4", "C5"]
 const PING_NOTE_SEMITONES := [0, 2, 4, 5, 7, 9, 11, 12]
-const BASE_NOTE_FREQUENCY := 130.8128
-const PREVIEW_DURATION := 0.5
-const PREVIEW_SAMPLE_RATE := 22050
+const BASE_NOTE_FREQUENCY := 261.6256
+const NOTE_SAMPLE_PATHS := [
+	"res://assets/audio/ping/c4.mp3", "res://assets/audio/ping/d4.mp3", "res://assets/audio/ping/e4.mp3",
+	"res://assets/audio/ping/f4.mp3", "res://assets/audio/ping/g4.mp3", "res://assets/audio/ping/a4.mp3",
+	"res://assets/audio/ping/b4.mp3", "res://assets/audio/ping/c5.mp3",
+]
+const CHORD_SAMPLE_PATHS := [
+	"res://assets/audio/ping/cChord.mp3", "res://assets/audio/ping/dChord.mp3", "res://assets/audio/ping/eChord.mp3",
+	"res://assets/audio/ping/fChord.mp3", "res://assets/audio/ping/gChord.mp3", "res://assets/audio/ping/aChord.mp3",
+	"res://assets/audio/ping/bChord.mp3", "res://assets/audio/ping/c5Chord.mp3",
+]
 
 @export_category("Ping Charge")
 @export var listen_for_input := false
@@ -24,12 +34,14 @@ const PREVIEW_SAMPLE_RATE := 22050
 @export_range(0.0, 10.0, 0.1) var ping_cooldown := 2.0
 @export var ping_color := Color.WHITE
 @export_category("Cooldown Feedback")
+## Short taps use this fraction of the maximum cooldown; a full charge uses the full cooldown.
+@export_range(0.05, 0.5, 0.01) var minimum_charge_cooldown_ratio := 0.12
 ## Multiplier for fill opacity immediately after firing; returns smoothly to full opacity.
 @export_range(0.0, 1.0, 0.01) var cooldown_body_opacity := 0.3
 
 @export_category("Ping Tone")
-@export_enum("C3", "D3", "E3", "F3", "G3", "A3", "B3", "C4") var ping_tone_index := 0
-## How many of the tones above the player can select (8 = up to C4, 7 = the natural notes).
+@export_enum("C4", "D4", "E4", "F4", "G4", "A4", "B4", "C5") var ping_tone_index := 0
+## How many of the tones above the player can select (8 = up to C5).
 @export_range(1, 8, 1) var tone_count := 8
 ## When false, the player cannot charge or emit (dialogue moments).
 var input_enabled := true
@@ -47,12 +59,14 @@ var ping_charging := false
 var ping_charge := 0.0
 var ping_squash := 0.0
 var ping_cooldown_remaining := 0.0
+var ping_cooldown_duration := 0.0
 var cooldown_opacity := 1.0
 
 var _e_was_pressed := false
+var _ping_charge_elapsed := 0.0
 var _ping_animation_time := -1.0
-var _tone_preview_streams: Array[AudioStreamWAV] = []
-var _chord_preview_streams: Dictionary = {}
+var _tone_samples: Array[AudioStream] = []
+var _chord_samples: Array[AudioStream] = []
 @onready var _tone_preview_player: AudioStreamPlayer = get_node_or_null("TonePreview") as AudioStreamPlayer
 
 
@@ -88,19 +102,40 @@ func current_tone_indices() -> PackedInt32Array:
 	return tones
 
 
-func _ready() -> void:
-	if _tone_preview_player == null:
+func start_demo_charge() -> void:
+	ping_charging = true
+	ping_charge = 0.0
+
+func update_demo_charge(amount: float) -> void:
+	if not ping_charging:
 		return
-	for semitone in PING_NOTE_SEMITONES:
-		var frequency := BASE_NOTE_FREQUENCY * pow(2.0, float(semitone) / 12.0)
-		_tone_preview_streams.append(_create_note_preview(frequency))
+	ping_charge = clampf(ping_charge + amount, 0.0, 1.0)
+
+
+# func start_demo_charge() -> void:
+#     ping_charging = true
+#     ping_charge = 0.0
+
+
+# func update_demo_charge(amount: float) -> void:
+#     if not ping_charging:
+#         return
+
+#     ping_charge = clampf(ping_charge + amount, 0.0, 1.0)
+
+
+func _ready() -> void:
+	for path in NOTE_SAMPLE_PATHS:
+		_tone_samples.append(load(path) as AudioStream)
+	for path in CHORD_SAMPLE_PATHS:
+		_chord_samples.append(load(path) as AudioStream)
 
 
 func _physics_process(delta: float) -> void:
 	_update_ping_animation(delta)
 	ping_cooldown_remaining = maxf(ping_cooldown_remaining - delta, 0.0)
-	if ping_cooldown > 0.0 and ping_cooldown_remaining > 0.0:
-		var progress := 1.0 - ping_cooldown_remaining / ping_cooldown
+	if ping_cooldown_duration > 0.0 and ping_cooldown_remaining > 0.0:
+		var progress := 1.0 - ping_cooldown_remaining / ping_cooldown_duration
 		var eased_progress := progress * progress * (3.0 - 2.0 * progress)
 		cooldown_opacity = lerpf(cooldown_body_opacity, 1.0, eased_progress)
 	else:
@@ -115,15 +150,23 @@ func _physics_process(delta: float) -> void:
 	if e_pressed and not _e_was_pressed and ping_cooldown_remaining <= 0.0:
 		ping_charging = true
 		ping_charge = 0.0
+		_ping_charge_elapsed = 0.0
+		ping_charge_started.emit(ping_tone_index)
 	elif e_pressed and ping_charging:
+		_ping_charge_elapsed += delta
 		ping_charge = minf(ping_charge + delta / maximum_charge_time, 1.0)
 	elif not e_pressed and _e_was_pressed and ping_charging:
 		var released_charge := ping_charge
+		var released_hold_seconds := _ping_charge_elapsed + delta
+		var released_tone_index := ping_tone_index
+		var released_tones := current_tone_indices()
 		var released_range := lerpf(minimum_ping_range, maximum_ping_range, released_charge)
 		if not chord_tone_indices.is_empty():
 			released_range *= chord_range_factor
 		ping_charging = false
 		ping_charge = 0.0
+		_ping_charge_elapsed = 0.0
+		player_ping_released.emit(released_tone_index, released_tones, released_charge, released_hold_seconds)
 		emit_ping(false, released_range, released_charge)
 
 	_e_was_pressed = e_pressed
@@ -141,11 +184,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		else:
 			for index in range(tone_count):
-				if event.is_action_pressed("echo_note_%d" % (index + 1)):
+				var action_name := "echo_note_%d" % (index + 1)
+				if InputMap.has_action(action_name) and event.is_action_pressed(action_name):
 					_select_ping_tone(index)
 					get_viewport().set_input_as_handled()
 					break
-			# The colleague's arena still offers C4 on key 8 (no rebindable action for it).
+			# Key 8 selects C5 when this project has no rebindable action for it.
 			if tone_count >= 8 and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_8:
 				_select_ping_tone(7)
 				get_viewport().set_input_as_handled()
@@ -181,62 +225,34 @@ func _play_tone_preview() -> void:
 
 
 func play_note_preview(tone_index: int = -1) -> void:
-	if _tone_preview_player == null:
-		return
-	if _tone_preview_streams.is_empty():
+	if _tone_preview_player == null or _tone_samples.is_empty():
 		return
 	var index := ping_tone_index if tone_index < 0 else posmod(tone_index, PING_NOTE_NAMES.size())
+	var sample: AudioStream = _tone_samples[index]
+	if tone_index < 0 and not chord_tone_indices.is_empty() and index < _chord_samples.size():
+		sample = _chord_samples[index]
+	if sample == null:
+		return
 	_tone_preview_player.stop()
-	if tone_index < 0 and not chord_tone_indices.is_empty():
-		_tone_preview_player.stream = _chord_preview(current_tone_indices())
-	else:
-		_tone_preview_player.stream = _tone_preview_streams[index]
+	_tone_preview_player.stream = sample
 	_tone_preview_player.play()
 
 
-func _chord_preview(degrees: PackedInt32Array) -> AudioStreamWAV:
-	var key := str(degrees)
-	if not _chord_preview_streams.has(key):
-		var frequencies: Array[float] = []
-		for degree in degrees:
-			frequencies.append(frequency_for_degree(degree))
-		_chord_preview_streams[key] = _create_note_preview(frequencies[0], frequencies.slice(1))
-	return _chord_preview_streams[key]
+func stop_note_preview() -> void:
+	if _tone_preview_player != null:
+		_tone_preview_player.stop()
 
 
-func _create_note_preview(frequency: float, extra_frequencies: Array[float] = []) -> AudioStreamWAV:
-	var frame_count := int(PREVIEW_DURATION * PREVIEW_SAMPLE_RATE)
-	var pcm_data := PackedByteArray()
-	pcm_data.resize(frame_count * 2)
-	for frame in range(frame_count):
-		var time := float(frame) / PREVIEW_SAMPLE_RATE
-		var attack := minf(time / 0.012, 1.0)
-		var release_progress := clampf((time - 0.34) / (PREVIEW_DURATION - 0.34), 0.0, 1.0)
-		var release := 1.0 - release_progress * release_progress * (3.0 - 2.0 * release_progress)
-		var phase := TAU * frequency * time
-		var tone := sin(phase) + sin(phase * 2.0) * 0.16 + sin(phase * 3.0) * 0.06
-		for extra_frequency in extra_frequencies:
-			# Slight strum: each chord tone enters a few milliseconds later.
-			var extra_phase := TAU * extra_frequency * time
-			tone += (sin(extra_phase) + sin(extra_phase * 2.0) * 0.12) * minf(time / 0.03, 1.0)
-		if not extra_frequencies.is_empty():
-			tone /= sqrt(1.0 + extra_frequencies.size())
-		var sample := roundi(clampf(tone * 0.16 * attack * release, -1.0, 1.0) * 32767.0)
-		if sample < 0:
-			sample += 65536
-		pcm_data[frame * 2] = sample & 0xFF
-		pcm_data[frame * 2 + 1] = (sample >> 8) & 0xFF
-
-	var stream := AudioStreamWAV.new()
-	stream.format = AudioStreamWAV.FORMAT_16_BITS
-	stream.mix_rate = PREVIEW_SAMPLE_RATE
-	stream.stereo = false
-	stream.data = pcm_data
-	return stream
+# Blob reply waves remain visual/gameplay responses; the player's selected sample
+# is the only Ping sample played, so a chord cannot turn into a cascade of notes.
+func _play_ping_tone(is_echo: bool) -> void:
+	if is_echo:
+		return
+	play_note_preview(-1)
 
 
 func emit_ping(is_echo: bool, range_override: float = -1.0, charge: float = 1.0) -> void:
-	_play_tone_preview()
+	_play_ping_tone(is_echo)
 	var source := get_parent() as CollisionObject2D
 	var wave := PING_WAVE_SCENE.instantiate() as PingWave
 	var range_to_use := maximum_ping_range if range_override < 0.0 else range_override
@@ -249,7 +265,11 @@ func emit_ping(is_echo: bool, range_override: float = -1.0, charge: float = 1.0)
 	if wave_parent == null:
 		wave_parent = get_tree().current_scene
 	wave_parent.add_child(wave)
-	ping_cooldown_remaining = ping_cooldown
+	ping_cooldown_duration = ping_cooldown
+	if not is_echo:
+		var charge_ratio := lerpf(minimum_charge_cooldown_ratio, 1.0, clampf(charge, 0.0, 1.0))
+		ping_cooldown_duration *= charge_ratio
+	ping_cooldown_remaining = ping_cooldown_duration
 	cooldown_opacity = cooldown_body_opacity
 	_ping_animation_time = 0.0
 	ping_squash = 0.0
@@ -283,7 +303,7 @@ func _update_ping_animation(delta: float) -> void:
 		ping_squash = compression * compression * (3.0 - 2.0 * compression)
 	elif _ping_animation_time < 0.34:
 		var expansion := (_ping_animation_time - 0.12) / 0.22
-		ping_squash = -0.24 * sin(PI * expansion)
+		ping_squash = -0.46 * sin(PI * expansion)
 	else:
 		ping_squash = 0.0
 		_ping_animation_time = -1.0

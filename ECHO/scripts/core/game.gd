@@ -3,6 +3,7 @@ extends Node
 ## Everything that must survive scene changes lives here.
 
 signal progress_changed
+signal progress_reset
 signal chord_unlocked(pitch_class: int)
 signal vassal_freed(letter: String)
 
@@ -168,6 +169,7 @@ func new_progress(seed_value: int = -1) -> void:
 		"granted_chords": false,
 		"layout_version": WorldLayout.LAYOUT_VERSION,
 	}
+	progress_reset.emit()
 
 
 func is_freed(blob_id: String) -> bool:

@@ -1,8 +1,7 @@
 class_name EchoFov
 extends CanvasLayer
-## Fog of war for the large Echo world. Same idea as field_of_view.gd (which stays for the
-## arena), but: segments come from the world geometry and are filtered around the player,
-## the polygon is clipped to the screen, and it supports light sources and per-area tuning.
+## Fog of war for the Echo world. World segments are filtered around the player, the
+## visibility polygon is clipped to the screen, and light sources can reveal dark areas.
 
 const MAX_POLYGON_POINTS := 384
 const MAX_LIGHTS := 48
@@ -79,18 +78,18 @@ func _update_visibility() -> void:
 	var inverse := canvas.affine_inverse()
 	var view_min := inverse * Vector2.ZERO
 	var view_max := inverse * viewport_size
-	var position := target.global_position
+	var target_position := target.global_position
 	# The polygon is in world space: only recompute after real movement, or when the view
 	# leaves the (padded) area it was computed for. Uploading it every frame is cheap.
 	var view := Rect2(view_min, view_max - view_min)
-	var unchanged := position.distance_squared_to(_last_position) < 4.0 and absf(_last_reach - vision_radius) < 4.0 and _all_segments.size() == _last_segment_count
+	var unchanged := target_position.distance_squared_to(_last_position) < 4.0 and absf(_last_reach - vision_radius) < 4.0 and _all_segments.size() == _last_segment_count
 	if not unchanged:
-		_last_position = position
+		_last_position = target_position
 		_last_canvas = canvas
 		_last_segment_count = _all_segments.size()
 		_last_reach = vision_radius
-		_recompute_polygon(position, view_min, view_max)
-	_upload(canvas, viewport_size, position)
+		_recompute_polygon(target_position, view_min, view_max)
+	_upload(canvas, viewport_size, target_position)
 
 
 ## Visibility polygon from physics raycasts (native code, ~1 ms), only as far as the
@@ -98,26 +97,27 @@ func _update_visibility() -> void:
 const RAY_COUNT := 256
 
 
-func _recompute_polygon(position: Vector2, view_min: Vector2, view_max: Vector2) -> void:
+func _recompute_polygon(origin: Vector2, view_min: Vector2, view_max: Vector2) -> void:
 	_covered = Rect2(view_min - Vector2(120, 120), view_max - view_min + Vector2(240, 240))
 	var space := target.get_world_2d().direct_space_state
 	var reach := vision_radius + edge_softness * 0.5 + 40.0
 	var query := PhysicsRayQueryParameters2D.new()
-	query.collision_mask = 2
+	# Use projected top contours; gameplay and Ping stay on the ground-plane layer.
+	query.collision_mask = WorldGeometry.VISION_LAYER
 	if target is CollisionObject2D:
 		query.exclude = [(target as CollisionObject2D).get_rid()]
 	var polygon := PackedVector2Array()
 	polygon.resize(RAY_COUNT)
-	query.from = position
+	query.from = origin
 	for index in range(RAY_COUNT):
-		var end := position + Vector2.RIGHT.rotated(TAU * index / RAY_COUNT) * reach
+		var end := origin + Vector2.RIGHT.rotated(TAU * index / RAY_COUNT) * reach
 		query.to = end
 		var hit := space.intersect_ray(query)
 		polygon[index] = hit["position"] if not hit.is_empty() else end
 	_world_polygon = polygon
 
 
-func _upload(canvas: Transform2D, viewport_size: Vector2, position: Vector2) -> void:
+func _upload(canvas: Transform2D, viewport_size: Vector2, origin: Vector2) -> void:
 	var count := mini(_world_polygon.size(), MAX_POLYGON_POINTS)
 	var screen_points := PackedVector2Array()
 	for index in range(count):
@@ -126,13 +126,13 @@ func _upload(canvas: Transform2D, viewport_size: Vector2, position: Vector2) -> 
 		return
 	while screen_points.size() < MAX_POLYGON_POINTS:
 		screen_points.append(screen_points[screen_points.size() - 1])
-	var scale := canvas.basis_xform(Vector2(1.0, 0.0)).length()
+	var canvas_scale := canvas.basis_xform(Vector2(1.0, 0.0)).length()
 	_material.set_shader_parameter("visibility_points", screen_points)
 	_material.set_shader_parameter("point_count", count)
-	_material.set_shader_parameter("player_uv", (canvas * position) / viewport_size)
+	_material.set_shader_parameter("player_uv", (canvas * origin) / viewport_size)
 	_material.set_shader_parameter("viewport_size", viewport_size)
-	_material.set_shader_parameter("vision_radius_pixels", vision_radius * scale)
-	_material.set_shader_parameter("edge_softness", edge_softness * scale)
+	_material.set_shader_parameter("vision_radius_pixels", vision_radius * canvas_scale)
+	_material.set_shader_parameter("edge_softness", edge_softness * canvas_scale)
 	_material.set_shader_parameter("fog_color", fog_color)
 	_material.set_shader_parameter("fog_opacity", fog_opacity)
 	var light_data := PackedVector4Array()
@@ -140,7 +140,7 @@ func _upload(canvas: Transform2D, viewport_size: Vector2, position: Vector2) -> 
 		if light_data.size() >= MAX_LIGHTS:
 			break
 		var screen: Vector2 = canvas * (light[0] as Vector2)
-		var radius: float = float(light[1]) * scale
+		var radius: float = float(light[1]) * canvas_scale
 		if screen.x < -radius or screen.y < -radius or screen.x > viewport_size.x + radius or screen.y > viewport_size.y + radius:
 			continue
 		light_data.append(Vector4(screen.x, screen.y, radius, float(light[2])))
@@ -172,3 +172,5 @@ func _update_blob_visibility() -> void:
 			node.call("set_fov_visible", in_view)
 		else:
 			node.visible = in_view
+
+

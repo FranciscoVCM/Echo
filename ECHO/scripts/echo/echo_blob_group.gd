@@ -17,6 +17,7 @@ enum Mode {
 }
 
 @export var mode: Mode = Mode.SAME_WAVE
+@export var interaction_id := ""
 ## How long a partial SAME_WAVE mark stays visible before the blob feels alone again.
 @export_range(0.3, 4.0, 0.1) var partial_mark_duration := 1.6
 @export var draw_links := true
@@ -30,6 +31,8 @@ var _resolved := false
 var _wave_hits: Dictionary = {}
 var _cluster_hits: Dictionary = {}
 var _time := 0.0
+var _interaction_tracking_started := false
+var _interaction_tracking_finished := false
 
 
 func _ready() -> void:
@@ -48,6 +51,32 @@ func is_resolved() -> bool:
 	return _resolved
 
 
+func begin_interaction_tracking() -> void:
+	if _interaction_tracking_started or interaction_id.is_empty():
+		return
+	var logger := get_node_or_null("/root/PlaytestLogger")
+	if logger == null or not bool(logger.call("is_session_active")):
+		return
+	_interaction_tracking_started = true
+	var npc_ids: Array[String] = []
+	for member in members:
+		npc_ids.append(member._playtest_npc_id())
+	logger.call("record_interaction_started", interaction_id, npc_ids)
+
+
+func _finish_interaction_tracking() -> void:
+	if not _interaction_tracking_started or _interaction_tracking_finished:
+		return
+	var logger := get_node_or_null("/root/PlaytestLogger")
+	if logger == null or not bool(logger.call("is_session_active")):
+		return
+	_interaction_tracking_finished = true
+	var npc_ids: Array[String] = []
+	for member in members:
+		npc_ids.append(member._playtest_npc_id())
+	logger.call("record_interaction_finished", interaction_id, npc_ids)
+
+
 func on_member_pinged(blob: EchoBlob, matched: bool, wave_id: int) -> void:
 	if _resolved or not matched or mode == Mode.TOGETHER:
 		return
@@ -58,11 +87,13 @@ func on_member_pinged(blob: EchoBlob, matched: bool, wave_id: int) -> void:
 			var hits: Dictionary = _wave_hits[wave_id]
 			hits[blob] = true
 			blob.group_mark = 1.0
+			blob.play_interaction_feedback("progress", 0.55)
 			if hits.size() >= members.size():
 				_resolve()
 		Mode.CLUSTER:
 			_cluster_hits[blob] = true
 			blob.group_mark = 1.0
+			blob.play_interaction_feedback("progress", 0.55)
 			if _cluster_hits.size() >= members.size():
 				_resolve()
 		Mode.TIME_WINDOW:
@@ -71,6 +102,7 @@ func on_member_pinged(blob: EchoBlob, matched: bool, wave_id: int) -> void:
 				_window_hits.clear()
 			_window_hits[blob] = true
 			blob.group_mark = 1.0
+			blob.play_interaction_feedback("progress", 0.55)
 			if _window_hits.size() >= members.size():
 				_resolve()
 
@@ -115,6 +147,7 @@ func _process(delta: float) -> void:
 			all_freed = all_freed and member.is_freed()
 		if all_freed:
 			_resolved = true
+			_finish_interaction_tracking()
 			resolved.emit(self)
 	if not _resolved and mode == Mode.TIME_WINDOW and _window_remaining > 0.0:
 		_window_remaining -= delta
@@ -143,6 +176,7 @@ func _process(delta: float) -> void:
 
 func _resolve() -> void:
 	_resolved = true
+	_finish_interaction_tracking()
 	for member in members:
 		member.free_blob()
 	resolved.emit(self)

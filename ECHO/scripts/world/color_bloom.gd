@@ -3,10 +3,10 @@ extends Node2D
 ## After K: the world blooms. Rainbow flower patches (every colour, not only C/M/Y/K) appear
 ## all over the Clareira, the Nascente and the three areas. How many depends on the
 ## "bloom level" (how many blobs were helped along the journey); helping more blobs after
-## the ending raises the level and more flowers open. Individual blobs also leave persistent
-## tone-colored ground patches when helped.
+## the ending raises the level and more flowers open. Individual blobs also return their tone
+## locally through the shared world-grading pass when helped.
 
-## Patches shown per region at each level (index = level 0..4).
+## Flowers shown per region at each level (index = level 0..4).
 ## Level 1 (under half the blobs) barely adds anything: the world simply has its four inks
 ## back. 2 and 3 are a clear step; 4 (every blob) is the big one.
 const COUNTS := {
@@ -17,15 +17,14 @@ const COUNTS := {
 const POP_SPEED := 900.0  # px/s: flowers open in a wave travelling out from the origin
 
 @export_category("Local Blob Color Return")
-@export_range(120.0, 360.0, 12.0) var blob_color_patch_radius := 216.0
-@export_range(0.05, 0.35, 0.01) var blob_color_patch_opacity := 0.2
-@export_range(2, 8, 1) var blob_color_patch_flower_count := 5
+@export_range(120.0, 360.0, 12.0) var blob_color_return_radius := 282.0
+@export_range(0.05, 0.8, 0.01) var blob_color_return_strength := 0.42
 
 var level := 0
-## region -> Array of patches, in the order they open.
+## region -> Array of flower patches, in the order they open.
 var _patches: Dictionary = {}
-## Helped blobs -> their local color patches, so a progress reset can remove them.
-var _blob_color_patches: Dictionary = {}
+## Helped blobs -> local grading entry, so a progress reset can remove them.
+var _blob_color_returns: Dictionary = {}
 
 
 func _ready() -> void:
@@ -33,40 +32,42 @@ func _ready() -> void:
 	add_to_group("color_bloom")
 	var game := get_node_or_null("/root/Game")
 	if game != null and game.has_signal("progress_reset"):
-		game.progress_reset.connect(clear_blob_color_patches)
+		game.progress_reset.connect(clear_blob_color_returns)
 
 
 func restore_blob_area(at: Vector2, note: int, body_radius: float, blob_id: String = "") -> void:
+	var grading := get_tree().get_first_node_in_group("color_grading") as ColorGrading
+	if grading == null:
+		return
 	if not blob_id.is_empty():
-		clear_blob_color_patch(blob_id)
-	var patch := BlobColorPatch.new()
-	patch.position = at
-	patch.color = EchoNotes.color_for(posmod(note, 7))
-	patch.radius = maxf(blob_color_patch_radius, body_radius * 5.4)
-	patch.ground_opacity = blob_color_patch_opacity
-	patch.flower_count = blob_color_patch_flower_count
-	patch.seed_value = abs(hash(Vector2i(roundi(at.x), roundi(at.y)))) + note * 7919 + 1
-	add_child(patch)
+		clear_blob_color_return(blob_id)
+	var return_id := grading.add_local_color_return(
+		blob_id,
+		at,
+		EchoNotes.color_for(posmod(note, 7)),
+		maxf(blob_color_return_radius, body_radius * 5.4),
+		blob_color_return_strength
+	)
 	if not blob_id.is_empty():
-		_blob_color_patches[blob_id] = patch
+		_blob_color_returns[blob_id] = return_id
 
 
-func clear_blob_color_patch(blob_id: String) -> void:
-	var patch = _blob_color_patches.get(blob_id)
-	if is_instance_valid(patch):
-		patch.queue_free()
-	_blob_color_patches.erase(blob_id)
+func clear_blob_color_return(blob_id: String) -> void:
+	var grading := get_tree().get_first_node_in_group("color_grading") as ColorGrading
+	if grading != null:
+		grading.remove_local_color_return(str(_blob_color_returns.get(blob_id, blob_id)))
+	_blob_color_returns.erase(blob_id)
 
 
-func clear_blob_color_patches() -> void:
-	for patch in _blob_color_patches.values():
-		if is_instance_valid(patch):
-			patch.queue_free()
-	_blob_color_patches.clear()
+func clear_blob_color_returns() -> void:
+	var grading := get_tree().get_first_node_in_group("color_grading") as ColorGrading
+	if grading != null:
+		grading.clear_local_color_returns()
+	_blob_color_returns.clear()
 
 
 func build(geometry: WorldGeometry) -> void:
-	z_index = -1  # above the colour grading (always vivid), under creatures and fog
+	z_index = -1  # flower visuals stay vivid above grading, below y-sorted actors
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4242
 	for region in geometry.regions:
@@ -162,53 +163,6 @@ class BloomPatch:
 			for p in range(petals):
 				draw_circle(at + Vector2.RIGHT.rotated(turn + TAU * p / petals) * petal * 1.1, petal, Color(petal_color, 0.95))
 			draw_circle(at, petal * 0.7, Color(EchoNotes.color_for((base + 4) % 7).lightened(0.4), 1.0))
-
-
-class BlobColorPatch:
-	extends Node2D
-
-	var color := Color.WHITE
-	var radius := 72.0
-	var ground_opacity := 0.2
-	var flower_count := 5
-	var seed_value := 1
-	var _age := 0.0
-
-	func _process(delta: float) -> void:
-		_age += delta
-		queue_redraw()
-		if _age >= 0.9:
-			set_process(false)
-
-	func _draw() -> void:
-		var growth := clampf(_age / 0.9, 0.0, 1.0)
-		growth = growth * growth * (3.0 - 2.0 * growth)
-		if growth <= 0.001:
-			return
-		var reach := radius * growth
-		draw_circle(Vector2.ZERO, reach, Color(color, ground_opacity * 0.42 * growth))
-		draw_circle(Vector2.ZERO, reach * 0.68, Color(color.lightened(0.12), ground_opacity * 0.24 * growth))
-
-		var rng := RandomNumberGenerator.new()
-		rng.seed = seed_value
-		var contour := PackedVector2Array()
-		for index in range(32):
-			var angle := TAU * float(index) / 32.0
-			var unevenness := rng.randf_range(0.9, 1.1)
-			contour.append(Vector2.RIGHT.rotated(angle) * reach * unevenness)
-		draw_colored_polygon(contour, Color(color, ground_opacity * 0.35 * growth))
-
-		var petal_color := color.lightened(0.18)
-		for index in range(flower_count):
-			var angle := rng.randf_range(0.0, TAU)
-			var distance := rng.randf_range(radius * 0.22, radius * 0.7) * growth
-			var center := Vector2.RIGHT.rotated(angle) * distance
-			var petal_radius := rng.randf_range(2.0, 3.2) * growth
-			var petal_rotation := rng.randf_range(0.0, TAU)
-			for petal in range(5):
-				var offset := Vector2.RIGHT.rotated(petal_rotation + TAU * float(petal) / 5.0) * petal_radius * 1.15
-				draw_circle(center + offset, petal_radius, Color(petal_color, 0.9 * growth))
-			draw_circle(center, petal_radius * 0.7, Color(color.lightened(0.45), growth))
 
 
 ## The ending's colour animation. Three different styles:

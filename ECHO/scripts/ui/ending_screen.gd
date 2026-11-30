@@ -21,15 +21,15 @@ func _ready() -> void:
 	column.add_theme_constant_override("separation", 18)
 	root.add_child(column)
 	column.add_child(UiStyle.title("ECHO", 64))
-	var thanks := UiStyle.title("O mundo voltou a ter cor.\nObrigado por jogares.", 22)
+	var thanks := UiStyle.title("The world has colour again.\nThank you for playing.", 22)
 	column.add_child(thanks)
 	if world != null and world.has_method("resume_after_ending"):
-		var explore := UiStyle.button("Continuar a explorar")
+		var explore := UiStyle.button("Continue Exploring")
 		explore.pressed.connect(func() -> void:
 			world.resume_after_ending()
 			queue_free())
 		column.add_child(explore)
-	var back := UiStyle.button("Voltar ao menu inicial")
+	var back := UiStyle.button("Back to Main Menu")
 	back.pressed.connect(func() -> void:
 		get_tree().paused = false
 		get_tree().change_scene_to_file("res://scenes/ui/title_screen.tscn"))

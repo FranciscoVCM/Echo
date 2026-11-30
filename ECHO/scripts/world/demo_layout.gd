@@ -7,7 +7,7 @@ static func regions() -> Array:
 		"name": "demo",
 		"floor_color": Color(0.29, 0.34, 0.37),
 		"dark_zones": [
-			WorldGeometry.noisy_ellipse(Vector2(-1370.0, 1440.0), 690.0, 590.0, 0.08, 3130, 48),
+			WorldGeometry.noisy_ellipse(Vector2(-1450.0, 1510.0), 700.0, 490.0, 0.08, 3130, 48),
 			WorldGeometry.noisy_ellipse(Vector2(-720.0, 1570.0), 210.0, 190.0, 0.08, 3131, 40),
 		],
 		"rooms": [
@@ -70,7 +70,7 @@ static func regions() -> Array:
 			"connection": Vector2(-1000.0, -700.0),
 			"shy": Vector2(1000.0, -700.0),
 			"follow": Vector2(-1000.0, 700.0),
-			"guide": Vector2(-1900.0, 1260.0),
+			"guide": Vector2(-1316.0, 1831.0),
 			"guide_destination": Vector2(-1000.0, 850.0),
 			"simon": Vector2(0.0, -900.0),
 			"dash": Vector2(1275.0, 0.0),

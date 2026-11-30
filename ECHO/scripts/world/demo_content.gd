@@ -4,6 +4,7 @@ extends Node2D
 
 const EXTRUDED_OBSTACLE_SCRIPT: Script = preload("res://scripts/world/extruded_world_obstacle.gd")
 const INVITATION_FLOWER_TEXTURE: Texture2D = preload("res://assets/images/demo_flower.png")
+const DEMO_INTERACTION_COUNT := 8
 
 var creatures: Node2D
 var geometry: WorldGeometry
@@ -11,13 +12,26 @@ var player: PlayerController
 var currents: Array[CurrentZone] = []
 
 var _labels: Array[Dictionary] = []
+var _labels_visible := false
 var _built := false
+var _completed_interactions: Dictionary = {}
+var _interaction_counter: Label
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_L:
+		_labels_visible = not _labels_visible
+		if is_instance_valid(_interaction_counter):
+			_interaction_counter.visible = _labels_visible
+		queue_redraw()
+		get_viewport().set_input_as_handled()
 
 
 func build() -> void:
 	if _built or creatures == null or geometry == null or player == null:
 		return
 	_built = true
+	_build_interaction_counter()
 	_spawn_connection()
 	_spawn_shy_blob()
 	_spawn_invitation_blob()
@@ -41,8 +55,9 @@ func _spawn_connection() -> void:
 			{"id": "", "pos": [-730.0, -720.0], "note": 4, "need": "NOTE", "singer": true},
 		],
 	}
-	EncounterSpawner.spawn(spec, creatures, geometry)
-	_add_label(Vector2(-1000.0, -960.0), "01 · LIGAÇÃO")
+	var blobs := EncounterSpawner.spawn(spec, creatures, geometry)
+	_track_group_completion(blobs, "connection")
+	_add_label(Vector2(-1000.0, -960.0), "01 · CONNECTION")
 
 
 func _spawn_shy_blob() -> void:
@@ -56,12 +71,13 @@ func _spawn_shy_blob() -> void:
 			"gentle_distance": 270.0,
 		},
 	})
-	_add_label(Vector2(1000.0, -910.0), "02 · PINGS SUAVES")
+	_add_label(Vector2(1000.0, -910.0), "02 · GENTLE PINGS")
 
 
 func _spawn_invitation_blob() -> void:
 	var home := Vector2(-835.0, 625.0)
 	var destination := Vector2(-1230.0, 850.0)
+	var blob_arrival := destination + Vector2(0.0, -90.0)
 	_make_blob(home, 1, "NOTE", 29.0, {
 		"singer": true,
 		"call_interval": 4.0,
@@ -72,17 +88,18 @@ func _spawn_invitation_blob() -> void:
 			"follow_distance": 220.0,
 			"abandon_time": 1.0,
 			"destination_radius": 65.0,
+			"completion_delay_after_arrival": 2.0,
 			"destination": destination,
 			"waypoints": [
 				Vector2(-960.0, 680.0),
 				Vector2(-1040.0, 700.0),
 				Vector2(-1120.0, 700.0),
 				Vector2(-1180.0, 740.0),
-				destination,
+				blob_arrival,
 			],
 		},
 	})
-	_add_label(Vector2(-835.0, 500.0), "03 · SEGUE-ME")
+	_add_label(Vector2(-835.0, 500.0), "03 · FOLLOW ME")
 	_spawn_invitation_flower(destination)
 
 func _spawn_invitation_flower(at: Vector2) -> void:
@@ -117,7 +134,7 @@ func _spawn_guidance_blob() -> void:
 			"destination": destination,
 		},
 	})
-	_add_label(destination + Vector2(0.0, -55.0), "04 · GUIA-ME COM PINGS")
+	_add_label(Vector2(-870.0, 1015.0), "04 · GUIDE ME WITH PINGS")
 
 
 func _spawn_simon_blob() -> void:
@@ -130,7 +147,7 @@ func _spawn_simon_blob() -> void:
 			"call_interval": 7.5,
 		},
 	})
-	_add_label(Vector2(0.0, -1110.0), "05 · TRÊS NOTAS")
+	_add_label(Vector2(0.0, -1110.0), "05 · THREE NOTES")
 
 
 func _spawn_dash_current() -> void:
@@ -151,7 +168,7 @@ func _spawn_dash_current() -> void:
 			"dash_required_crossings": 2,
 		},
 	})
-	_add_label(Vector2(1225.0, -125.0), "06 · ACOMPANHA-ME COM DASH")
+	_add_label(Vector2(1225.0, -125.0), "06 · DASH WITH ME")
 
 func _spawn_long_ping_blob() -> void:
 	var center := Vector2(1250.0, 1080.0)
@@ -170,7 +187,7 @@ func _spawn_long_ping_blob() -> void:
 		"interaction_config": {"call_interval": 6.5},
 	})
 	blob.z_index = 1
-	_add_label(Vector2(1250.0, 825.0), "07 · PING MÁXIMO")
+	_add_label(Vector2(1250.0, 825.0), "07 · MAX-RANGE PING")
 
 
 func _spawn_same_wave_angle() -> void:
@@ -186,8 +203,10 @@ func _spawn_same_wave_angle() -> void:
 	}
 	var blobs := EncounterSpawner.spawn(spec, creatures, geometry)
 	if not blobs.is_empty() and blobs[0].get_parent() is EchoBlobGroup:
-		(blobs[0].get_parent() as EchoBlobGroup).draw_links = true
-	_add_label(Vector2(-65.0, -330.0), "08 · UM PING, TRÊS BLOBS")
+		var group := blobs[0].get_parent() as EchoBlobGroup
+		group.draw_links = true
+		_track_group_completion(blobs, "same_wave_angle")
+	_add_label(Vector2(-65.0, -330.0), "08 · ONE PING, THREE BLOBS")
 
 func _make_blob(at: Vector2, note: int, need: String, radius: float, extras: Dictionary = {}) -> EchoBlob:
 	var data := {
@@ -200,10 +219,66 @@ func _make_blob(at: Vector2, note: int, need: String, radius: float, extras: Dic
 	for key in extras:
 		data[key] = extras[key]
 	var blob := EncounterSpawner.make_blob(data, "demo")
+	var interaction_key := str(extras.get("interaction_id", ""))
+	if not interaction_key.is_empty():
+		blob.freed.connect(_on_single_interaction_completed.bind(interaction_key))
 	if extras.has("call_interval"):
 		blob.call_interval = float(extras["call_interval"])
 	creatures.add_child(blob)
 	return blob
+
+
+func _build_interaction_counter() -> void:
+	var canvas := CanvasLayer.new()
+	canvas.name = "DemoInteractionCounterLayer"
+	canvas.layer = 4
+	add_child(canvas)
+	_interaction_counter = Label.new()
+	_interaction_counter.name = "DemoInteractionCounter"
+	_interaction_counter.anchor_left = 1.0
+	_interaction_counter.anchor_right = 1.0
+	_interaction_counter.offset_left = -220.0
+	_interaction_counter.offset_right = -18.0
+	_interaction_counter.offset_top = 14.0
+	_interaction_counter.offset_bottom = 38.0
+	_interaction_counter.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_interaction_counter.add_theme_font_size_override("font_size", 13)
+	_interaction_counter.add_theme_color_override("font_color", Color(0.86, 0.91, 0.93, 0.88))
+	_interaction_counter.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.9))
+	_interaction_counter.add_theme_constant_override("shadow_offset_x", 1)
+	_interaction_counter.add_theme_constant_override("shadow_offset_y", 2)
+	_interaction_counter.visible = _labels_visible
+	canvas.add_child(_interaction_counter)
+	_refresh_interaction_counter()
+
+
+func _track_group_completion(blobs: Array[EchoBlob], interaction_key: String) -> void:
+	if blobs.is_empty():
+		return
+	var group := blobs[0].get_parent() as EchoBlobGroup
+	if group != null and not group.resolved.is_connected(_on_group_interaction_completed):
+		group.resolved.connect(_on_group_interaction_completed.bind(interaction_key))
+
+
+func _on_single_interaction_completed(_blob: EchoBlob, interaction_key: String) -> void:
+	_mark_interaction_completed(interaction_key)
+
+
+func _on_group_interaction_completed(_group: EchoBlobGroup, interaction_key: String) -> void:
+	_mark_interaction_completed(interaction_key)
+
+
+func _mark_interaction_completed(interaction_key: String) -> void:
+	if _completed_interactions.has(interaction_key):
+		return
+	_completed_interactions[interaction_key] = true
+	_refresh_interaction_counter()
+
+
+func _refresh_interaction_counter() -> void:
+	if not is_instance_valid(_interaction_counter):
+		return
+	_interaction_counter.text = "%d/%d interactions" % [_completed_interactions.size(), DEMO_INTERACTION_COUNT]
 
 
 func _add_label(at: Vector2, text: String) -> void:
@@ -211,6 +286,8 @@ func _add_label(at: Vector2, text: String) -> void:
 
 
 func _draw() -> void:
+	if not _labels_visible:
+		return
 	var font := ThemeDB.fallback_font
 	for item in _labels:
 		var text: String = item["text"]

@@ -16,10 +16,15 @@ var area_full := Vector3.ZERO
 var bloom := 0.0
 var _material: ShaderMaterial
 var _time := 0.0
+const MAX_LOCAL_COLOR_RETURNS := 16
+const LOCAL_COLOR_RETURN_DURATION := 2.4
+var _local_color_returns: Dictionary = {}
+var _next_local_return_id := 0
 
 
 func _ready() -> void:
-	z_index = -2  # environment is drawn below this; water, currents and creatures above
+	z_index = -2  # grade the ground; geometry and its walls are drawn over this pass
+	add_to_group("color_grading")
 	_material = ShaderMaterial.new()
 	_material.shader = SHADER
 	material = _material
@@ -31,6 +36,39 @@ func set_area_rects(rects: Array) -> void:
 	for index in range(mini(rects.size(), 3)):
 		var rect: Rect2 = rects[index]
 		_material.set_shader_parameter("area_rect_%d" % index, Vector4(rect.position.x, rect.position.y, rect.size.x, rect.size.y))
+
+
+func add_local_color_return(return_id: String, at: Vector2, color: Color, radius: float, strength: float) -> String:
+	var key := return_id
+	if key.is_empty():
+		_next_local_return_id += 1
+		key = "local_return_%d" % _next_local_return_id
+	_local_color_returns[key] = {
+		"position": at,
+		"color": color,
+		"radius": maxf(radius, 1.0),
+		"strength": clampf(strength, 0.0, 1.0),
+		"age": 0.0,
+		"created": _time,
+	}
+	if _local_color_returns.size() > MAX_LOCAL_COLOR_RETURNS:
+		var oldest_id := ""
+		var oldest_time := INF
+		for id in _local_color_returns:
+			var created := float(_local_color_returns[id]["created"])
+			if created < oldest_time:
+				oldest_time = created
+				oldest_id = str(id)
+		_local_color_returns.erase(oldest_id)
+	return key
+
+
+func remove_local_color_return(return_id: String) -> void:
+	_local_color_returns.erase(return_id)
+
+
+func clear_local_color_returns() -> void:
+	_local_color_returns.clear()
 
 
 func set_state(c: float, m: float, y: float, new_brightness: float, animate: bool = true) -> void:
@@ -56,6 +94,8 @@ func set_extras(full: Vector3, new_bloom: float, animate: bool = true, duration:
 
 func _process(delta: float) -> void:
 	_time += delta
+	for entry in _local_color_returns.values():
+		entry["age"] = minf(float(entry["age"]) + delta, LOCAL_COLOR_RETURN_DURATION)
 	_apply()
 	queue_redraw()
 
@@ -71,6 +111,33 @@ func _apply() -> void:
 	_material.set_shader_parameter("area_full", area_full)
 	_material.set_shader_parameter("bloom", bloom)
 	_material.set_shader_parameter("time_s", _time)
+	var local_returns := PackedVector4Array()
+	var local_colors := PackedVector4Array()
+	for index in range(MAX_LOCAL_COLOR_RETURNS):
+		local_returns.append(Vector4.ZERO)
+		local_colors.append(Vector4.ZERO)
+	var index := 0
+	var viewport_to_world := get_viewport().get_canvas_transform().affine_inverse()
+	var visible_min := viewport_to_world * Vector2.ZERO
+	var visible_max := viewport_to_world * get_viewport().get_visible_rect().size
+	var visible_world := Rect2(visible_min, visible_max - visible_min)
+	for return_id in _local_color_returns:
+		if index >= MAX_LOCAL_COLOR_RETURNS:
+			break
+		var entry: Dictionary = _local_color_returns[return_id]
+		var at: Vector2 = entry["position"]
+		var radius := float(entry["radius"])
+		if not visible_world.grow(radius).has_point(at):
+			continue
+		var progress := clampf(float(entry["age"]) / LOCAL_COLOR_RETURN_DURATION, 0.0, 1.0)
+		progress = progress * progress * (3.0 - 2.0 * progress)
+		var color: Color = entry["color"]
+		local_returns[index] = Vector4(at.x, at.y, radius, progress)
+		local_colors[index] = Vector4(color.r, color.g, color.b, float(entry["strength"]))
+		index += 1
+	_material.set_shader_parameter("local_return_count", index)
+	_material.set_shader_parameter("local_returns", local_returns)
+	_material.set_shader_parameter("local_colors", local_colors)
 
 
 func _draw() -> void:

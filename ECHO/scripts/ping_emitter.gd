@@ -190,7 +190,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					get_viewport().set_input_as_handled()
 					break
 			# Key 8 selects C5 when this project has no rebindable action for it.
-			if tone_count >= 8 and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_8:
+			if tone_count >= 8 and not InputMap.has_action("echo_note_8") and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_8:
 				_select_ping_tone(7)
 				get_viewport().set_input_as_handled()
 		return

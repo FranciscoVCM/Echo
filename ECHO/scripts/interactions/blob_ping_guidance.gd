@@ -10,6 +10,9 @@ extends BlobInteraction
 @export var allow_dark_navigation := true
 @export var finish_on_dark_exit := true
 @export_range(30.0, 200.0, 5.0) var safe_zone_radius := 70.0
+@export_range(65.0, 150.0, 5.0) var player_standoff_distance := 90.0
+@export_range(60.0, 260.0, 10.0) var ping_reveal_radius := 150.0
+@export_range(0.2, 2.0, 0.1) var ping_reveal_duration := 1.5
 
 var _home := Vector2.ZERO
 var _target := Vector2.ZERO
@@ -52,6 +55,11 @@ func _physics_process(delta: float) -> void:
 				_move_blob_toward(_home, movement_speed, delta)
 		return
 	if _reference_remaining > 0.0:
+		if player != null:
+			var away_from_player := blob.global_position - player.global_position
+			if away_from_player.length_squared() < 0.001:
+				away_from_player = Vector2.UP
+			_target = player.global_position + away_from_player.normalized() * player_standoff_distance
 		_move_blob_toward(_target, movement_speed, delta)
 	else:
 		_stop_blob()
@@ -77,6 +85,8 @@ func _on_ping_wave(wave: PingWave) -> void:
 	if source.distance_to(blob.global_position) > ping_radius:
 		return
 	_start_interaction_tracking()
+	if fov != null:
+		fov.add_temporary_light(blob.global_position, ping_reveal_radius, 0.95, ping_reveal_duration)
 	_returning_home = false
 	_fov_lost_time = 0.0
 	_target = source

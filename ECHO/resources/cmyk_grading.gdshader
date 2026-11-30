@@ -20,6 +20,10 @@ uniform vec4 area_rect_2 = vec4(0.0);
 uniform vec3 area_full = vec3(0.0);
 uniform float bloom = 0.0;
 uniform float time_s = 0.0;
+// Small, persistent color returns use the same ground grading pass as the vassal inks.
+uniform int local_return_count = 0;
+uniform vec4 local_returns[16]; // world x, world y, final radius, growth (0..1)
+uniform vec4 local_colors[16];  // rgb and strength
 
 varying vec2 world_pos;
 
@@ -60,6 +64,21 @@ void fragment() {
 	float luma = dot(rgb, vec3(0.299, 0.587, 0.114));
 	result = mix(vec3(luma), result, 0.35 + 0.65 * max(restored.r, max(restored.g, restored.b)));
 	result *= brightness * (1.0 + 0.18 * full);
+	// Local color returns grow through the same pass, beneath raised walls and barriers.
+	float ground_luma = dot(rgb, vec3(0.299, 0.587, 0.114));
+	float ground_mask = smoothstep(0.10, 0.24, ground_luma);
+	for (int i = 0; i < local_return_count; i++) {
+		vec4 local = local_returns[i];
+		if (local.w <= 0.0 || local.z <= 0.0) {
+			continue;
+		}
+		float distance_to_return = distance(world_pos, local.xy);
+		float radius = max(local.z * local.w, 1.0);
+		float field = 1.0 - smoothstep(radius * 0.58, radius, distance_to_return);
+		float mix_amount = field * local_colors[i].a * ground_mask * 0.62;
+		vec3 returned_color = local_colors[i].rgb * (0.35 + ground_luma * 1.35);
+		result = mix(result, returned_color, clamp(mix_amount, 0.0, 0.72));
+	}
 	// After the end: a slow rainbow drifting over the ground (every colour, not only CMYK).
 	if (bloom > 0.0) {
 		float h = world_pos.x * 0.00045 - world_pos.y * 0.00035 + sin(world_pos.y * 0.0021 + time_s * 0.15) * 0.18 + time_s * 0.01;

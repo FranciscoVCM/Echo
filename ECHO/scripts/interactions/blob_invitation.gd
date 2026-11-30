@@ -11,6 +11,7 @@ enum Phase { IDLE, LEADING, WAITING, RETURNING, WAIT_FOR_REARM }
 @export_range(100.0, 320.0, 10.0) var follow_distance := 220.0
 @export_range(60.0, 180.0, 5.0) var destination_radius := 65.0
 @export_range(0.3, 2.0, 0.1) var abandon_time := 1.0
+@export_range(0.0, 5.0, 0.1) var completion_delay_after_arrival := 0.0
 
 var phase: Phase = Phase.IDLE
 var _home := Vector2.ZERO
@@ -18,6 +19,7 @@ var _target := Vector2.ZERO
 var _abandon_timer := 0.0
 var _waypoint_index := 0
 var _return_target_index := -1
+var _arrival_completion_timer := 0.0
 
 
 func _ready() -> void:
@@ -96,6 +98,12 @@ func _announce_invitation() -> void:
 
 
 func _update_following(delta: float) -> void:
+	if phase == Phase.WAITING and completion_delay_after_arrival > 0.0:
+		_arrival_completion_timer -= delta
+		if _arrival_completion_timer <= 0.0:
+			_complete_interaction()
+		return
+
 	if _player_distance() > follow_distance:
 		_abandon_timer += delta
 		if _abandon_timer >= abandon_time:
@@ -110,6 +118,7 @@ func _update_following(delta: float) -> void:
 		_waypoint_index += 1
 		if _waypoint_index >= waypoints.size():
 			phase = Phase.WAITING
+			_arrival_completion_timer = completion_delay_after_arrival
 			blob.show_emote("?", 0.8)
 		else:
 			_target = waypoints[_waypoint_index]

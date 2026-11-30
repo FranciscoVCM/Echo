@@ -11,7 +11,7 @@ extends RefCounted
 ## above 7 so chords keep a natural voicing (e.g. Sol chord = G3 B3 D4).
 
 const NOTE_COUNT := 7
-const NAMES: PackedStringArray = ["Dó", "Ré", "Mi", "Fá", "Sol", "Lá", "Si"]
+const NAMES: PackedStringArray = ["C", "D", "E", "F", "G", "A", "B"]
 const LETTERS: PackedStringArray = ["C", "D", "E", "F", "G", "A", "B"]
 const COLORS: Array[Color] = [
 	Color(0.94, 0.27, 0.27),  # Dó  - vermelho
@@ -24,7 +24,7 @@ const COLORS: Array[Color] = [
 ]
 ## Diatonic triads built on each degree of C major (root, third, fifth).
 const CHORD_NAMES: PackedStringArray = [
-	"Dó maior", "Ré menor", "Mi menor", "Fá maior", "Sol maior", "Lá menor", "Si diminuto"
+	"C major", "D minor", "E minor", "F major", "G major", "A minor", "B diminished"
 ]
 const VOICE_SAMPLE_RATE := 22050
 const VOICE_DURATION := 0.42

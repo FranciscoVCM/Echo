@@ -2,6 +2,8 @@ class_name PlayerController
 extends CharacterBody2D
 ## Reads player input, applies movement, and exposes collision data to the blob visuals.
 
+const DASH_SWIPE_SOUND: AudioStream = preload("res://assets/audio/sfx/dash_swipe.wav")
+
 ## Reusable profile for maximum speed, acceleration, and deceleration.
 @export var movement: TopDownMovement
 
@@ -22,12 +24,35 @@ extends CharacterBody2D
 
 @export_category("Collision Feel")
 @export_range(0.05, 0.8, 0.01) var impact_feedback_duration := 0.32
+@export_range(0.0, 1.0, 0.05) var screen_shake_strength := 0.6
+@export_range(0.0, 0.5, 0.01) var screen_shake_duration := 0.16
+@export_range(1.0, 3.0, 0.1) var dash_impact_shake_multiplier := 1.7
+
+@export_category("Camera Motion")
+@export var camera_movement_effects_enabled := true
+@export_range(0.0, 180.0, 1.0) var maximum_camera_lead := 72.0
+@export_range(0.03, 1.0, 0.01) var camera_lead_response := 0.16
+@export_range(0.0, 0.08, 0.002) var movement_zoom_out_strength := 0.025
+@export_range(0.0, 0.12, 0.002) var ping_charge_zoom_in_strength := 0.06
+@export_range(0.05, 1.0, 0.01) var camera_zoom_response := 0.24
+@export_range(0.0, 0.05, 0.002) var ping_release_zoom_in_strength := 0.012
 var impact_feedback_strength := 0.0
 var impact_feedback_direction := Vector2.ZERO
 var impact_feedback_sequence := 0
 var _impact_feedback_remaining := 0.0
 var _impact_sound_cooldown := 0.0
+var _impact_contact_active := false
+var _impact_contact_normal := Vector2.ZERO
 var _impact_audio_player: AudioStreamPlayer2D
+var _dash_audio_player: AudioStreamPlayer2D
+var _camera: Camera2D
+var _camera_follow_offset := Vector2.ZERO
+var _camera_base_zoom := Vector2.ONE
+var _last_camera_zoom := Vector2.ONE
+var _camera_zoom_multiplier := 1.0
+var _camera_zoom_impulse := 0.0
+var _camera_shake_remaining := 0.0
+var _camera_shake_intensity := 0.0
 
 @export_category("Slow Walk")
 ## Speed multiplier while the "echo_slow" action is held (careful approaches).
@@ -66,12 +91,64 @@ func _ready() -> void:
 	_ping_emitter.ping_tone_changed.connect(_on_ping_tone_changed)
 	_ping_emitter.ping_charge_started.connect(_on_ping_charge_started)
 	_ping_emitter.player_ping_released.connect(_on_player_ping_released)
+	_ping_emitter.ping_emitted.connect(_on_ping_emitted)
 	_impact_audio_player = AudioStreamPlayer2D.new()
 	_impact_audio_player.name = "BodyImpact"
 	_impact_audio_player.max_distance = 700.0
 	_impact_audio_player.attenuation = 1.5
 	_impact_audio_player.stream = _create_impact_stream()
 	add_child(_impact_audio_player)
+	_dash_audio_player = AudioStreamPlayer2D.new()
+	_dash_audio_player.name = "DashSwipe"
+	_dash_audio_player.stream = DASH_SWIPE_SOUND
+	_dash_audio_player.volume_db = -4.0
+	add_child(_dash_audio_player)
+
+
+func _process(delta: float) -> void:
+	# Find the camera lazily because GameWorld adds it after the player enters the tree.
+	if not is_instance_valid(_camera):
+		_camera = get_node_or_null("Camera2D") as Camera2D
+		if _camera != null:
+			_camera_follow_offset = _camera.offset
+			_camera_base_zoom = _camera.zoom
+			_last_camera_zoom = _camera.zoom
+	if _camera == null:
+		return
+
+	_camera_shake_remaining = maxf(_camera_shake_remaining - delta, 0.0)
+	var shake := Vector2.ZERO
+	if _camera_shake_remaining > 0.0:
+		var strength := _camera_shake_intensity * _camera_shake_remaining / maxf(screen_shake_duration, 0.001)
+		shake = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * strength
+
+	var maximum_speed := movement.max_speed if movement != null else 1.0
+	if dash_active:
+		maximum_speed = maxf(maximum_speed, current_dash_speed)
+	var speed_ratio := clampf(velocity.length() / maxf(maximum_speed, 1.0), 0.0, 1.0)
+	var lead_target := Vector2.ZERO
+	if camera_movement_effects_enabled:
+		var lead_amount := smoothstep(0.04, 0.78, speed_ratio) * maximum_camera_lead
+		lead_target = velocity.normalized() * lead_amount
+	_camera_follow_offset = _camera_follow_offset.lerp(
+		lead_target,
+		1.0 - exp(-delta / maxf(camera_lead_response, 0.001))
+	)
+	_camera.offset = _camera_follow_offset + shake
+
+	_sync_external_camera_zoom()
+	_camera_zoom_impulse = move_toward(_camera_zoom_impulse, 0.0, delta * 0.055)
+	var ping_charge := _ping_emitter.ping_charge if _ping_emitter.ping_charging else 0.0
+	var target_zoom := 1.0 - movement_zoom_out_strength * speed_ratio
+	target_zoom += ping_charge_zoom_in_strength * ping_charge + _camera_zoom_impulse
+	_camera_zoom_multiplier = lerpf(
+		_camera_zoom_multiplier,
+		target_zoom,
+		1.0 - exp(-delta / maxf(camera_zoom_response, 0.001))
+	)
+	_camera.zoom = _camera_base_zoom * _camera_zoom_multiplier
+	_last_camera_zoom = _camera.zoom
+	_camera.force_update_scroll()
 
 
 func _physics_process(delta: float) -> void:
@@ -140,29 +217,67 @@ func _physics_process(delta: float) -> void:
 
 func _register_collision_impacts(incoming_velocity: Vector2) -> void:
 	if get_slide_collision_count() == 0:
-		return
-	var camera := get_node_or_null("Camera2D")
-	if camera == null or not camera.has_method("register_impact"):
+		_impact_contact_active = false
 		return
 	var reference_speed := movement.max_speed if movement != null else 340.0
 	var strongest_impact := 0.0
+	var strongest_normal := Vector2.ZERO
 	var was_dash := dash_active
 	if was_dash:
 		reference_speed = maxf(reference_speed, current_dash_speed)
 	for index in range(get_slide_collision_count()):
 		var collision := get_slide_collision(index)
-		var impact_speed := maxf(-incoming_velocity.dot(collision.get_normal()), 0.0)
-		strongest_impact = maxf(strongest_impact, impact_speed)
+		var normal := collision.get_normal()
+		var impact_speed := maxf(-incoming_velocity.dot(normal), 0.0)
+		if impact_speed > strongest_impact:
+			strongest_impact = impact_speed
+			strongest_normal = normal
 		if impact_speed > reference_speed * 0.16:
-			impact_feedback_direction = -collision.get_normal()
+			impact_feedback_direction = -normal
 			impact_feedback_strength = maxf(impact_feedback_strength, clampf(impact_speed / maxf(reference_speed, 1.0), 0.0, 1.0))
 			_impact_feedback_remaining = impact_feedback_duration
 			impact_feedback_sequence += 1
-		if impact_speed > 0.0:
-			camera.call("register_impact", impact_speed, reference_speed, was_dash)
+
+	var new_surface := not _impact_contact_active or strongest_normal.dot(_impact_contact_normal) < 0.8
+	var top_speed := movement.max_speed if movement != null else 340.0
+	if slow_walking:
+		top_speed *= slow_walk_factor
+	var moving_at_top_speed := incoming_velocity.length() >= top_speed * 0.98
+	var impact_reference_speed := current_dash_speed if was_dash else top_speed
+	var minimum_contact_speed := impact_reference_speed * 0.08
+	var qualifies_for_shake := strongest_impact >= minimum_contact_speed
+	if not was_dash:
+		qualifies_for_shake = moving_at_top_speed and qualifies_for_shake
+	if new_surface and qualifies_for_shake:
+		_impact_contact_active = true
+		_impact_contact_normal = strongest_normal
+		var intensity := clampf(strongest_impact / maxf(impact_reference_speed, 1.0), 0.0, 1.0)
+		var shake := screen_shake_strength * intensity
+		if was_dash:
+			shake *= dash_impact_shake_multiplier
+		_request_camera_shake(shake)
 	if strongest_impact > reference_speed * 0.35 and _impact_sound_cooldown <= 0.0:
 		_play_impact_sound(strongest_impact, reference_speed)
 		_impact_sound_cooldown = 0.16
+
+
+func _request_camera_shake(strength: float) -> void:
+	_camera_shake_intensity = maxf(_camera_shake_intensity, strength * 30.0)
+	_camera_shake_remaining = maxf(_camera_shake_remaining, screen_shake_duration)
+
+
+func _on_ping_emitted(_origin: Vector2, is_echo: bool, charge: float, _tone_index: int, _frequency: float) -> void:
+	if is_echo:
+		return
+	_camera_zoom_impulse = maxf(
+		_camera_zoom_impulse,
+		ping_release_zoom_in_strength * clampf(charge, 0.0, 1.0)
+	)
+
+
+func _sync_external_camera_zoom() -> void:
+	if not _camera.zoom.is_equal_approx(_last_camera_zoom):
+		_camera_base_zoom = _camera.zoom / maxf(_camera_zoom_multiplier, 0.001)
 
 
 func _play_impact_sound(impact_speed: float, reference_speed: float) -> void:
@@ -211,6 +326,7 @@ func _start_dash() -> void:
 	dash_cooldown_duration = get_dash_cooldown_for_charge(dash_charge)
 	dash_cooldown_remaining = dash_cooldown_duration
 	velocity = dash_direction * current_dash_speed
+	_dash_audio_player.play()
 
 
 func _log_dash_pressed() -> void:

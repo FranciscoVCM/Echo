@@ -15,6 +15,9 @@ var _message_time := 0.0
 var _note_strip: Control
 var _pointer_layer: Control
 var _pointer := Vector2.INF
+var _coordinate_label: Label
+var _coordinates_visible := false
+var _coordinate_player: Node2D
 
 
 func _ready() -> void:
@@ -23,6 +26,8 @@ func _ready() -> void:
 	_build_status()
 	_build_message()
 	_build_note_strip()
+	_build_coordinate_readout()
+	_coordinate_player = get_tree().get_first_node_in_group("player") as Node2D
 	_pointer_layer = Control.new()
 	_pointer_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_pointer_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -37,6 +42,22 @@ func _process(delta: float) -> void:
 	if _message_time > 0.0:
 		_message_time -= delta
 		_message_label.modulate.a = clampf(_message_time / 0.8, 0.0, 1.0)
+	if _coordinates_visible:
+		if not is_instance_valid(_coordinate_player):
+			_coordinate_player = get_tree().get_first_node_in_group("player") as Node2D
+		if is_instance_valid(_coordinate_player):
+			var position := _coordinate_player.global_position
+			_coordinate_label.text = "PLAYER  X: %d   Y: %d" % [roundi(position.x), roundi(position.y)]
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_C:
+		_coordinates_visible = not _coordinates_visible
+		_coordinate_label.visible = _coordinates_visible
+		if _coordinates_visible and is_instance_valid(_coordinate_player):
+			var position := _coordinate_player.global_position
+			_coordinate_label.text = "PLAYER  X: %d   Y: %d" % [roundi(position.x), roundi(position.y)]
+		get_viewport().set_input_as_handled()
 
 
 func show_message(text: String, duration: float = 4.5) -> void:
@@ -92,14 +113,14 @@ func _key(action: String, fallback: String) -> String:
 func _refresh_help() -> void:
 	if _help_expanded:
 		_help_label.text = "\n".join([
-			"%s %s %s %s  mover     %s (manter)  devagar     %s  dash" % [_key("echo_up", "W"), _key("echo_left", "A"), _key("echo_down", "S"), _key("echo_right", "D"), _key("echo_slow", "Shift"), _key("echo_dash", "Espaço")],
-			"%s (manter e largar)  Ping — mais tempo = mais longe" % _key("echo_ping", "E"),
-			"%s–8 / roda  escolher nota     %s  acorde (5 blobs da mesma nota)" % [_key("echo_note_1", "1"), _key("echo_chord", "Q")],
-			"%s  nomes das notas     %s  diálogo     %s  pausa / opções" % [_key("echo_note_names", "N"), _key("echo_dialogue", "Enter"), _key("echo_pause", "Esc")],
-			"H  esconder esta ajuda",
+			"%s %s %s %s  move     %s (hold)  slow     %s  dash" % [_key("echo_up", "W"), _key("echo_left", "A"), _key("echo_down", "S"), _key("echo_right", "D"), _key("echo_slow", "Shift"), _key("echo_dash", "Space")],
+			"%s (hold and release)  Ping — hold longer to reach farther" % _key("echo_ping", "E"),
+			"%s–8 / wheel  select note     %s  chord" % [_key("echo_note_1", "1"), _key("echo_chord", "Q")],
+			"%s  note names     %s  dialogue     %s  pause / options" % [_key("echo_note_names", "N"), _key("echo_dialogue", "Enter"), _key("echo_pause", "Esc")],
+			"H  hide controls",
 		])
 	else:
-		_help_label.text = "H  controlos"
+		_help_label.text = "H  controls"
 	_help_panel.reset_size()
 
 
@@ -136,6 +157,19 @@ func _build_status() -> void:
 	_status_label.add_theme_font_size_override("font_size", 14)
 	_status_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 	add_child(_status_label)
+
+
+func _build_coordinate_readout() -> void:
+	_coordinate_label = Label.new()
+	_coordinate_label.name = "CoordinateReadout"
+	_coordinate_label.position = Vector2(16.0, 16.0)
+	_coordinate_label.visible = false
+	_coordinate_label.add_theme_font_size_override("font_size", 15)
+	_coordinate_label.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.95))
+	_coordinate_label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 1.0))
+	_coordinate_label.add_theme_constant_override("shadow_offset_x", 1)
+	_coordinate_label.add_theme_constant_override("shadow_offset_y", 2)
+	add_child(_coordinate_label)
 
 
 func _build_message() -> void:
@@ -204,7 +238,7 @@ func _draw_note_strip() -> void:
 		strip.draw_string_outline(font, Vector2(center.x - text_width * 0.5, 68.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8))
 		strip.draw_string(font, Vector2(center.x - text_width * 0.5, 68.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, text_color)
 	if not chord_degrees.is_empty():
-		var chord_text := "Acorde: " + EchoNotes.chord_name_for(selected_tone)
+		var chord_text := "Chord: " + EchoNotes.chord_name_for(selected_tone)
 		var chord_width := font.get_string_size(chord_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 		strip.draw_string_outline(font, Vector2(strip.size.x * 0.5 - chord_width * 0.5, -8.0), chord_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Color(0, 0, 0, 0.8))
 		strip.draw_string(font, Vector2(strip.size.x * 0.5 - chord_width * 0.5, -8.0), chord_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.95))

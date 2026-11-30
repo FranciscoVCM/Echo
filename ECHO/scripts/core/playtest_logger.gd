@@ -34,14 +34,14 @@ func start_session() -> bool:
 	var absolute_directory := ProjectSettings.globalize_path(LOG_DIRECTORY)
 	var directory_error := DirAccess.make_dir_recursive_absolute(absolute_directory)
 	if directory_error != OK:
-		_report_failure("Não foi possível criar a pasta de playtests (%s)." % error_string(directory_error))
+		_report_failure("Could not create the playtest folder (%s)." % error_string(directory_error))
 		return false
 
 	_run_number = _next_run_number()
 	var candidate := _new_session_path()
 	_file = FileAccess.open(candidate, FileAccess.WRITE)
 	if _file == null:
-		_report_failure("Não foi possível criar o CSV de playtest (%s)." % error_string(FileAccess.get_open_error()))
+		_report_failure("Could not create the playtest CSV (%s)." % error_string(FileAccess.get_open_error()))
 		return false
 
 	_file_path = candidate
@@ -50,7 +50,7 @@ func start_session() -> bool:
 	_file.store_csv_line(PackedStringArray(CSV_HEADER))
 	_file.flush()
 	record_event("session_started", {"run": _run_number})
-	session_status.emit("Playtest #%d iniciado · F10 termina · Ctrl+F10 abre a pasta" % _run_number, true, _run_number)
+	session_status.emit("Playtest #%d started · F10 ends · Ctrl+F10 opens the folder" % _run_number, true, _run_number)
 	return true
 
 
@@ -63,7 +63,7 @@ func end_session(show_status: bool = true) -> void:
 	_file = null
 	_session_active = false
 	if show_status:
-		session_status.emit("Playtest #%d guardado · %s" % [_run_number, _file_path], false, _run_number)
+		session_status.emit("Playtest #%d saved · %s" % [_run_number, _file_path], false, _run_number)
 
 
 func toggle_session() -> void:
@@ -77,7 +77,7 @@ func open_log_directory() -> void:
 	var absolute_directory := ProjectSettings.globalize_path(LOG_DIRECTORY)
 	var result := OS.shell_open(absolute_directory)
 	if result != OK:
-		_report_failure("Não foi possível abrir a pasta de playtests (%s)." % error_string(result))
+		_report_failure("Could not open the playtest folder (%s)." % error_string(result))
 
 
 func record_action(action_name: String, payload: Dictionary = {}) -> void:

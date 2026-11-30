@@ -81,7 +81,9 @@ func _ready() -> void:
 		var ost_player := AudioStreamPlayer.new()
 		ost_player.name = "PlaceholderOST"
 		ost_player.stream = ost_stream
-		ost_player.volume_db = -14.0
+		ost_player.bus = "Music"
+		ost_player.volume_db = -11.7
+		ost_player.add_to_group("game_music_player")
 		add_child(ost_player)
 		ost_player.play()
 	_creatures = Node2D.new()
@@ -292,8 +294,8 @@ func _spawn_player() -> void:
 	player.add_to_group("player")
 	_creatures.add_child(player)
 	var camera := Camera2D.new()
+	camera.name = "Camera2D"
 	camera.process_callback = Camera2D.CAMERA2D_PROCESS_PHYSICS
-	camera.set_script(load("res://scripts/player_camera_feel.gd"))
 	camera.zoom = Vector2(1.15, 1.15)
 	camera.position_smoothing_enabled = true
 	camera.position_smoothing_speed = 6.0
@@ -672,7 +674,7 @@ func _update_status() -> void:
 			cmy.append(letter if _game.is_vassal_freed(letter) else "·")
 		lines.append("Cores: " + " ".join(cmy))
 	if _game.test_mode:
-		lines.append("[TESTE] B painel de debug")
+		lines.append("[TEST] B debug panel")
 	hud.set_status("\n".join(lines))
 
 
@@ -695,23 +697,23 @@ func _apply_tone() -> void:
 func _toggle_chord() -> void:
 	var pc := EchoNotes.pitch_class(emitter.ping_tone_index)
 	if not _debug_chords_enabled and _game.unlocked_chords().is_empty():
-		hud.show_message("Ainda não conheces acordes: ajuda 5 blobs da mesma nota.", 3.0)
+		hud.show_message("You have not learned any chords yet: help 5 blobs with the same note.", 3.0)
 		return
 	if not _debug_chords_enabled and not _game.is_chord_unlocked(pc):
 		var known: Array[String] = []
 		for root in _game.unlocked_chords():
 			known.append(EchoNotes.chord_name_for(root))
-		hud.show_message("Conheces: %s. Escolhe essa nota para o usar." % ", ".join(known), 3.0)
+		hud.show_message("Known chords: %s. Select that note to use one." % ", ".join(known), 3.0)
 		return
 	_chord_mode = not _chord_mode
 	_apply_tone()
 	emitter.stop_note_preview()
-	hud.show_message("Modo de acorde" if _chord_mode else "Modo de nota única", 1.5)
+	hud.show_message("Chord mode" if _chord_mode else "Single-note mode", 1.5)
 
 
 func _on_chord_unlocked(pc: int) -> void:
 	var extras := EchoNotes.triad_extras(pc)
-	hud.show_message("Novo acorde: %s (%s · %s · %s)\nEscolhe %s e carrega %s." % [
+	hud.show_message("New chord: %s (%s · %s · %s)\nSelect %s and hold %s." % [
 		EchoNotes.chord_name_for(pc), EchoNotes.name_for(pc), EchoNotes.name_for(extras[0]),
 		EchoNotes.name_for(extras[1]), EchoNotes.name_for(pc), _key("echo_chord")], 6.0)
 	if _final_stage < 0:
@@ -741,7 +743,7 @@ func _input(event: InputEvent) -> void:
 		return
 	_debug_chords_enabled = true
 	_apply_tone()
-	hud.show_message("Acordes desbloqueados para debug · Q alterna os modos.", 3.0)
+	hud.show_message("Debug chords unlocked · Q toggles modes.", 3.0)
 
 
 # --- Blob events ------------------------------------------------------------------------
@@ -783,7 +785,7 @@ func on_vassal_completed(letter: String) -> void:
 	EchoMarker.spawn(vassal.global_position, VASSAL_COLORS[letter], 90.0, get_tree(), true)
 	companion.on_vassal_completed(letter)
 	var color_name: String = {"C": "o ciano", "M": "o magenta", "Y": "o amarelo"}[letter]
-	hud.show_message("O mundo está menos escuro: %s voltou." % color_name, 6.0)
+	hud.show_message("The world is brighter: %s has returned." % color_name, 6.0)
 	match letter:
 		"Y":
 			say([["Y", "Obrigada por me encontrares... sem me obrigares a ser vista."]], "Y")
@@ -813,7 +815,7 @@ func _check_area_full(area: String) -> void:
 	var color_name: String = {"vista": "O amarelo", "som": "O ciano", "tato": "O magenta"}[area]
 	_update_grading(true)
 	EchoMarker.spawn(player.global_position, VASSAL_COLORS[_game.AREA_VASSAL[area]], 120.0, get_tree(), true)
-	hud.show_message("%s: todas as blobs ajudadas." % _region_title(area), 5.0)
+	hud.show_message("%s: all blobs helped." % _region_title(area), 5.0)
 	_say_once("full_" + area, [
 		"Ajudaste todas as blobs de %s. Não ficou ninguém perdido aqui." % _region_title(area),
 		"%s voltou a este lugar por inteiro. Repara como está mais forte." % color_name,
@@ -901,7 +903,7 @@ func _raise_bloom(at: Vector2) -> void:
 	if level <= bloom.level:
 		return
 	_play_color_animation(level, at)
-	hud.show_message("O mundo ganhou mais cor.", 4.0)
+	hud.show_message("The world has more colour.", 4.0)
 	var lines := {
 		2: "Sentes? Cada blob que ouves deixa o mundo mais vivo.",
 		3: "Já quase todas cantam contigo. Nunca vi tantas cores juntas.",
@@ -1027,7 +1029,7 @@ func _on_dialogue_finished(sequence_id: String) -> void:
 	if sequence_id == "intro":
 		_intro_running = false
 		emitter.input_enabled = true
-		hud.show_message("Já podes usar o ping (%s)." % _key("echo_ping"), 3.0)
+		hud.show_message("You can now use Ping (%s)." % _key("echo_ping"), 3.0)
 
 
 func intro_running() -> bool:
@@ -1192,7 +1194,7 @@ func _celebrate(level: int) -> void:
 		if celebration != _celebration_id:
 			return  # a newer ending (debug) replaced this one
 		_play_color_animation(level, origin)
-		hud.show_message("A cor voltou ao mundo.", 5.0))
+		hud.show_message("Colour has returned to the world.", 5.0))
 	var talk := get_tree().create_timer(10.5 if level == 4 else 5.5)
 	talk.timeout.connect(func() -> void:
 		if celebration != _celebration_id:
@@ -1242,7 +1244,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		EchoBlob.always_show_note_names = not EchoBlob.always_show_note_names
 		_game.settings["note_names_always"] = EchoBlob.always_show_note_names
 		_game.save_settings()
-		hud.show_message("Nomes das notas: " + ("sempre visíveis" if EchoBlob.always_show_note_names else "só quando a blob responde"), 2.5)
+		hud.show_message("Note names: " + ("always visible" if EchoBlob.always_show_note_names else "only when a blob responds"), 2.5)
 	elif event.is_action_pressed("echo_pause"):
 		_pause_menu.call("open")
 	elif event is InputEventKey and event.pressed and not event.echo:
@@ -1291,7 +1293,7 @@ func debug_wake_vassal(letter: String) -> void:
 	if not vassal.awake:
 		vassal.wake()
 	debug_teleport(area, "vassal")
-	hud.show_message("[DEBUG] Vassalo %s acordado." % letter, 2.5)
+	hud.show_message("[DEBUG] Vassal %s awakened." % letter, 2.5)
 
 
 func debug_free_vassal(letter: String) -> void:
@@ -1315,7 +1317,7 @@ func debug_free_current_area() -> void:
 			blob.set_dormant(false)
 			blob.free_blob()
 			needed -= 1
-	hud.show_message("[DEBUG] Blobs suficientes ajudadas em %s." % _region_title(area), 2.5)
+	hud.show_message("[DEBUG] Enough blobs helped in %s." % _region_title(area), 2.5)
 
 
 func debug_finish_clearing() -> void:
@@ -1337,7 +1339,7 @@ func debug_finish_clearing() -> void:
 func debug_grant_chords() -> void:
 	_game.grant_all_chords()
 	_apply_tone()
-	hud.show_message("[DEBUG] Todos os acordes.", 2.5)
+	hud.show_message("[DEBUG] All chords unlocked.", 2.5)
 
 
 func debug_go_final() -> void:
@@ -1368,7 +1370,7 @@ func debug_clear_area(area: String, full: bool) -> void:
 	dialogue.clear()
 	debug_free_vassal(_game.AREA_VASSAL[area])
 	debug_teleport(area, "entry")
-	hud.show_message("[DEBUG] %s: %s." % [_region_title(area), "tudo ajudado" if full else "vassalo libertado"], 3.0)
+	hud.show_message("[DEBUG] %s: %s." % [_region_title(area), "all helped" if full else "vassal freed"], 3.0)
 
 
 ## DEBUG: jump to the ending at a bloom level (1..4) to see the colour explosion and K's

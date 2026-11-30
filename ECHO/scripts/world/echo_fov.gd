@@ -16,6 +16,7 @@ const SHADER: Shader = preload("res://resources/echo_fog.gdshader")
 var target: Node2D
 ## Array of [Vector2 world_position, float radius, float strength].
 var lights: Array = []
+var _temporary_lights: Array[Dictionary] = []
 
 var _rect: ColorRect
 var _material: ShaderMaterial
@@ -47,7 +48,36 @@ func set_world_segments(segments: Array) -> void:
 	_filter_center = Vector2(INF, INF)
 
 
-func _physics_process(_delta: float) -> void:
+func add_temporary_light(position: Vector2, radius: float, strength: float, duration: float) -> void:
+	if radius <= 0.0 or duration <= 0.0:
+		return
+	_temporary_lights.append({
+		"position": position,
+		"radius": radius,
+		"strength": clampf(strength, 0.0, 1.0),
+		"remaining": duration,
+		"duration": duration,
+	})
+
+
+func _update_temporary_lights(delta: float) -> void:
+	for index in range(_temporary_lights.size() - 1, -1, -1):
+		var light: Dictionary = _temporary_lights[index]
+		light["remaining"] = float(light["remaining"]) - delta
+		if float(light["remaining"]) <= 0.0:
+			_temporary_lights.remove_at(index)
+
+
+func _active_lights() -> Array:
+	var result := lights.duplicate()
+	for light in _temporary_lights:
+		var fade := clampf(float(light["remaining"]) / maxf(float(light["duration"]), 0.001), 0.0, 1.0)
+		result.append([light["position"], light["radius"], float(light["strength"]) * fade])
+	return result
+
+
+func _physics_process(delta: float) -> void:
+	_update_temporary_lights(delta)
 	if target == null or not is_instance_valid(target):
 		return
 	if target.global_position.distance_to(_filter_center) > 160.0:
@@ -136,7 +166,7 @@ func _upload(canvas: Transform2D, viewport_size: Vector2, origin: Vector2) -> vo
 	_material.set_shader_parameter("fog_color", fog_color)
 	_material.set_shader_parameter("fog_opacity", fog_opacity)
 	var light_data := PackedVector4Array()
-	for light in lights:
+	for light in _active_lights():
 		if light_data.size() >= MAX_LIGHTS:
 			break
 		var screen: Vector2 = canvas * (light[0] as Vector2)
@@ -154,8 +184,11 @@ func _upload(canvas: Transform2D, viewport_size: Vector2, origin: Vector2) -> vo
 func is_point_visible(point: Vector2) -> bool:
 	if target == null:
 		return false
+	for light in _temporary_lights:
+		if point.distance_to(light["position"]) <= float(light["radius"]) * 0.8:
+			return true
 	if target.global_position.distance_to(point) > vision_radius:
-		for light in lights:
+		for light in _active_lights():
 			if point.distance_to(light[0]) <= float(light[1]) * 0.8:
 				return true
 		return false

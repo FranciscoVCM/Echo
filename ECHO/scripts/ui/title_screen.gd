@@ -3,6 +3,7 @@ extends Control
 
 const WORLD_SCENE := "res://scenes/world/game_world.tscn"
 const DEMO_SCENE := "res://scenes/world/demo_world.tscn"
+const TITLE_LOGO_TEXTURE: Texture2D = preload("res://assets/images/ECHO_title_white.png")
 
 var _time := 0.0
 var _blobs: Array = []  # [position, velocity, colour, radius]
@@ -21,24 +22,24 @@ func _ready() -> void:
 	var game := get_node("/root/Game")
 	var column := VBoxContainer.new()
 	column.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	column.position = Vector2(-160, -150)
+	column.position = Vector2(-280, -185)
 	column.add_theme_constant_override("separation", 12)
 	add_child(column)
-	var title := UiStyle.title("ECHO", 84)
-	title.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
-	title.add_theme_constant_override("shadow_offset_y", 4)
-	column.add_child(title)
-	var subtitle := UiStyle.title("cada voz é uma cor", 18)
-	subtitle.add_theme_color_override("font_color", Color(0.75, 0.75, 0.85))
-	column.add_child(subtitle)
+	var title_logo := TextureRect.new()
+	title_logo.name = "TitleLogo"
+	title_logo.texture = TITLE_LOGO_TEXTURE
+	title_logo.custom_minimum_size = Vector2(560.0, 171.0)
+	title_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	title_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	column.add_child(title_logo)
 	column.add_child(Control.new())
 	if game.has_save():
-		var continue_button := UiStyle.button("Continuar")
+		var continue_button := UiStyle.button("Continue")
 		continue_button.pressed.connect(_continue)
 		continue_button.visible = false
 		continue_button.focus_mode = Control.FOCUS_NONE
 		column.add_child(continue_button)
-	var new_button := UiStyle.button("Novo jogo")
+	var new_button := UiStyle.button("New Game")
 	new_button.pressed.connect(_new_game)
 	new_button.visible = false
 	new_button.focus_mode = Control.FOCUS_NONE
@@ -46,10 +47,10 @@ func _ready() -> void:
 	var demo_button := UiStyle.button("Demo")
 	demo_button.pressed.connect(_open_demo)
 	column.add_child(demo_button)
-	var options := UiStyle.button("Opções")
+	var options := UiStyle.button("Options")
 	options.pressed.connect(func() -> void: add_child(OptionsMenu.new()))
 	column.add_child(options)
-	var quit := UiStyle.button("Sair")
+	var quit := UiStyle.button("Quit")
 	quit.pressed.connect(func() -> void: get_tree().quit())
 	column.add_child(quit)
 	demo_button.grab_focus.call_deferred()
@@ -67,12 +68,12 @@ func _ready() -> void:
 	test_box.visible = false
 	add_child(test_box)
 	var test_label := Label.new()
-	test_label.text = "TESTE (não fica no jogo final)"
+	test_label.text = "TEST (not in the final game)"
 	test_label.add_theme_font_size_override("font_size", 12)
 	test_label.add_theme_color_override("font_color", Color(1, 0.7, 0.4, 0.8))
 	test_box.add_child(test_label)
 	var skip := Button.new()
-	skip.text = "Saltar a Clareira"
+	skip.text = "Skip the Clearing"
 	skip.pressed.connect(_test_skip_clearing)
 	test_box.add_child(skip)
 

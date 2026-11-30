@@ -86,7 +86,7 @@ static func _hub() -> Dictionary:
 		var angle := deg_to_rad(112.0 + index * (316.0 / 22.0))
 		ring.append(Vector2(cos(angle), sin(angle)) * 330.0)
 	return {
-		"name": "hub", "title": "Nascente", "floor_color": Color(0.33, 0.30, 0.38),
+		"name": "hub", "title": "The Spring", "floor_color": Color(0.33, 0.30, 0.38),
 		"flora": [Color(0.75, 0.6, 0.9), Color(0.6, 0.8, 0.85), Color(0.9, 0.85, 0.6)],
 		"rooms": [
 			[Vector2(0, 0), 740, 660, 0.08, 11],
@@ -115,7 +115,7 @@ static func _hub() -> Dictionary:
 
 static func _clearing() -> Dictionary:
 	return {
-		"name": "clearing", "title": "Clareira", "floor_color": Color(0.30, 0.31, 0.30),  # neutral: only the 3 zones carry an ink
+		"name": "clearing", "title": "The Clearing", "floor_color": Color(0.30, 0.31, 0.30),  # neutral: only the 3 zones carry an ink
 		"flora": [Color(0.5, 0.85, 0.55), Color(0.85, 0.9, 0.5), Color(0.55, 0.8, 0.9)],
 		"rooms": [
 			[Vector2(-430, 1840), 230, 200, 0.18, 21],  # start nest
@@ -159,7 +159,7 @@ static func _clearing() -> Dictionary:
 
 static func _vista() -> Dictionary:
 	return {
-		"name": "vista", "title": "Grutas da Vista", "floor_color": Color(0.50, 0.42, 0.14),
+		"name": "vista", "title": "Caves of Sight", "floor_color": Color(0.50, 0.42, 0.14),
 		"flora": [Color(0.95, 0.85, 0.4), Color(0.9, 0.7, 0.3), Color(0.8, 0.9, 0.6)],
 		"rooms": [
 			[Vector2(-1800, 0), 330, 270, 0.15, 31],
@@ -225,7 +225,7 @@ static func _som() -> Dictionary:
 	]
 	rocks.append_array(basin_stones)
 	return {
-		"name": "som", "title": "Vale dos Ecos", "floor_color": Color(0.14, 0.36, 0.44),
+		"name": "som", "title": "Echo Valley", "floor_color": Color(0.14, 0.36, 0.44),
 		"flora": [Color(0.4, 0.85, 0.95), Color(0.6, 0.95, 0.9), Color(0.5, 0.7, 0.95)],
 		"rooms": [
 			[Vector2(0, -1650), 580, 300, 0.12, 41],
@@ -314,7 +314,7 @@ static func _tato() -> Dictionary:
 				rocks.append([at, rng.randf_range(22.0, 36.0), 600 + rocks.size()])
 				placed += 1
 	return {
-		"name": "tato", "title": "Bosque do Toque", "floor_color": Color(0.44, 0.18, 0.34),
+		"name": "tato", "title": "Forest of Touch", "floor_color": Color(0.44, 0.18, 0.34),
 		"flora": [Color(0.95, 0.5, 0.75), Color(0.85, 0.4, 0.6), Color(0.7, 0.9, 0.55)],
 		"rooms": rooms,
 		"corridors": [

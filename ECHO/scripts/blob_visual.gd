@@ -30,7 +30,6 @@ const WALL_PROBE_COUNT := 12
 @export_range(0.0, 0.7, 0.01) var wall_compression: float = 0.5
 ## How much the body expands sideways during compression.
 @export_range(0.0, 0.6, 0.01) var wall_lateral_expansion: float = 0.38
-
 @export_category("Wall Probes")
 ## Vision Occluders layer by default; blobs and other actors do not affect this visual response.
 @export_flags_2d_physics var wall_probe_collision_mask: int = 2

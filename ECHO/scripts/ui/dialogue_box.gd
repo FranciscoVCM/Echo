@@ -102,7 +102,7 @@ func _next() -> void:
 	var game := get_node_or_null("/root/Game")
 	if game != null:
 		key = game.key_label("echo_dialogue")
-	_hint_label.text = "%s  continuar" % key
+	_hint_label.text = "%s  continue" % key
 
 
 func _process(delta: float) -> void:

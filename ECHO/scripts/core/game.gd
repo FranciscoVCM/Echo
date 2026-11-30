@@ -23,24 +23,25 @@ const BLOOM_THRESHOLDS: Array[float] = [0.5, 0.75, 1.0]
 
 ## Rebindable actions: name -> [label, default physical keycode]. Movement also keeps arrows.
 const ACTIONS := [
-	["echo_up", "Mover para cima", KEY_W],
-	["echo_down", "Mover para baixo", KEY_S],
-	["echo_left", "Mover para a esquerda", KEY_A],
-	["echo_right", "Mover para a direita", KEY_D],
-	["echo_ping", "Ping (manter e largar)", KEY_E],
-	["echo_slow", "Andar devagar (manter)", KEY_SHIFT],
+	["echo_up", "Move up", KEY_W],
+	["echo_down", "Move down", KEY_S],
+	["echo_left", "Move left", KEY_A],
+	["echo_right", "Move right", KEY_D],
+	["echo_ping", "Ping (hold and release)", KEY_E],
+	["echo_slow", "Walk slowly (hold)", KEY_SHIFT],
 	["echo_dash", "Dash", KEY_SPACE],
-	["echo_chord", "Alternar acorde", KEY_Q],
-	["echo_note_1", "Nota Dó", KEY_1],
-	["echo_note_2", "Nota Ré", KEY_2],
-	["echo_note_3", "Nota Mi", KEY_3],
-	["echo_note_4", "Nota Fá", KEY_4],
-	["echo_note_5", "Nota Sol", KEY_5],
-	["echo_note_6", "Nota Lá", KEY_6],
-	["echo_note_7", "Nota Si", KEY_7],
-	["echo_note_names", "Mostrar nomes das notas", KEY_N],
-	["echo_dialogue", "Avançar diálogo", KEY_ENTER],
-	["echo_pause", "Pausa", KEY_ESCAPE],
+	["echo_chord", "Toggle chord mode", KEY_Q],
+	["echo_note_1", "Note C4", KEY_1],
+	["echo_note_2", "Note D4", KEY_2],
+	["echo_note_3", "Note E4", KEY_3],
+	["echo_note_4", "Note F4", KEY_4],
+	["echo_note_5", "Note G4", KEY_5],
+	["echo_note_6", "Note A4", KEY_6],
+	["echo_note_7", "Note B4", KEY_7],
+	["echo_note_8", "Note C5", KEY_8],
+	["echo_note_names", "Show note names", KEY_N],
+	["echo_dialogue", "Advance dialogue", KEY_ENTER],
+	["echo_pause", "Pause", KEY_ESCAPE],
 ]
 const SECONDARY_KEYS := {
 	"echo_up": KEY_UP, "echo_down": KEY_DOWN, "echo_left": KEY_LEFT, "echo_right": KEY_RIGHT,
@@ -49,6 +50,7 @@ const SECONDARY_KEYS := {
 
 var settings := {
 	"master_volume": 0.8,
+	"music_volume": 1.0,
 	"note_names_always": false,
 	"fullscreen": false,
 	"bindings": {},
@@ -63,6 +65,7 @@ func _ready() -> void:
 	new_progress()
 	_load_settings()
 	apply_input_bindings()
+	_ensure_music_bus()
 	apply_audio_and_video()
 
 
@@ -122,9 +125,21 @@ func apply_input_bindings() -> void:
 		InputMap.action_add_event(wheel[0], mouse)
 
 
+func _ensure_music_bus() -> void:
+	if AudioServer.get_bus_index("Music") >= 0:
+		return
+	var music_bus := AudioServer.get_bus_count()
+	AudioServer.add_bus(music_bus)
+	AudioServer.set_bus_name(music_bus, "Music")
+	AudioServer.set_bus_send(music_bus, "Master")
+
+
 func apply_audio_and_video() -> void:
 	var bus := AudioServer.get_bus_index("Master")
 	AudioServer.set_bus_volume_db(bus, linear_to_db(maxf(float(settings["master_volume"]), 0.0001)))
+	var music_bus := AudioServer.get_bus_index("Music")
+	if music_bus >= 0:
+		AudioServer.set_bus_volume_db(music_bus, linear_to_db(maxf(float(settings["music_volume"]), 0.0001)))
 	if DisplayServer.get_name() != "headless":
 		DisplayServer.window_set_mode(
 			DisplayServer.WINDOW_MODE_FULLSCREEN if settings["fullscreen"] else DisplayServer.WINDOW_MODE_WINDOWED

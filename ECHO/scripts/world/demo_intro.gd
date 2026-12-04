@@ -6,8 +6,8 @@ signal awakening_started
 signal awakening_finished
 
 @export var hint_delay := 5.0
-@export var charge_duration := 0.8
-@export var reveal_duration := 1.0
+@export var charge_duration := 0.1
+@export var reveal_duration := 0.1
 
 var emitter: Node
 var player: Node

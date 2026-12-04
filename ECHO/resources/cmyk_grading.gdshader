@@ -22,8 +22,8 @@ uniform float bloom = 0.0;
 uniform float time_s = 0.0;
 // Small, persistent color returns use the same ground grading pass as the vassal inks.
 uniform int local_return_count = 0;
-uniform vec4 local_returns[16]; // world x, world y, final radius, growth (0..1)
-uniform vec4 local_colors[16];  // rgb and strength
+uniform vec4 local_returns[128]; // world x, world y, final radius, growth (0..1)
+uniform vec4 local_colors[128];  // rgb and strength
 
 varying vec2 world_pos;
 

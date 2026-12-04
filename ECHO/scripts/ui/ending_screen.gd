@@ -1,4 +1,5 @@
 extends CanvasLayer
+class_name EndingScreen
 ## Final card after K's words.
 
 var world: Node

@@ -32,6 +32,7 @@ func _ready() -> void:
 	await _frames(2)
 	await _test_layout()
 	await _test_dash_current()
+	await _test_dark_guidance()
 	await _test_follow_logging()
 	await _test_calm_approach()
 	await _test_blob_reply_audio()
@@ -144,6 +145,38 @@ func _test_dash_current() -> void:
 	_teleport(DemoContent.DASH_CURRENT_HINT_POSITION)
 	await _wait(DemoContent.DASH_CURRENT_HINT_DELAY + 0.5)
 	_check("dash hint stays hidden after a charged crossing", not hint.visible)
+
+
+func _test_dark_guidance() -> void:
+	print("demo dark guidance")
+	var guide: BlobPingGuidanceInteraction
+	for child in _content.creatures.get_children():
+		var interaction := child.get_node_or_null("Interaction") as BlobPingGuidanceInteraction
+		if interaction != null:
+			guide = interaction
+			break
+	_check("dark guidance blob found", guide != null)
+	if guide == null:
+		return
+
+	var home := guide.blob.global_position
+	_check("guidance blob starts in darkness", _world.call("is_in_dark_zone", home))
+	var boss_exit := Vector2(-1400.0, 2160.0)
+	guide.blob.global_position = boss_exit
+	_teleport(boss_exit + Vector2(0.0, 110.0))
+	_ping(3)
+	await _wait(1.0)
+	_check("the lit corridor to Vassal B does not free the blob",
+		not _world.call("is_in_dark_zone", guide.blob.global_position) and not guide.is_completed)
+
+	guide.blob.global_position = home
+	for point in [Vector2(-1220.0, 1120.0), Vector2(-1150.0, 1050.0),
+			Vector2(-1090.0, 965.0), Vector2(-1040.0, 875.0)]:
+		_teleport(point)
+		_ping(3)
+		await _wait(1.7)
+	_check("pings guide the blob to the lit north exit",
+		guide.is_completed and not _world.call("is_in_dark_zone", guide.blob.global_position))
 
 
 func _test_follow_logging() -> void:

@@ -5,6 +5,10 @@ extends Node2D
 ## it shimmer. It never blocks movement or Pings.
 
 const TEXTURE: Texture2D = preload("res://assets/images/crystal.png")
+const NOTE_COLORS: Array[Color] = [
+	Color("#bb4545"), Color("#fa7d26"), Color("#d5ae1d"), Color("#77fa7f"),
+	Color("#72bae6"), Color("#3b5efa"), Color("#ca44f3"),
+]
 const HEIGHT := 84.0
 const TIP_OFFSET_X := 22.0
 
@@ -44,7 +48,7 @@ func _ready() -> void:
 
 
 static func color_for_tone(index: int) -> Color:
-	return EchoNotes.color_for(index)
+	return NOTE_COLORS[EchoNotes.pitch_class(index)]
 
 
 func get_ping_collision_radius() -> float:

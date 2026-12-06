@@ -203,7 +203,8 @@ func _spawn_guidance_blob() -> void:
 			"reference_duration": 3.8,
 			"forget_radius": 600.0,
 			"allow_dark_navigation": true,
-			"finish_on_dark_exit": true,
+			"finish_on_dark_exit": false,
+			"safe_zone_radius": 125.0,
 			"destination": destination,
 		},
 	})

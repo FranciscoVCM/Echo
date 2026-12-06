@@ -32,6 +32,9 @@ var soft_distance := 170.0
 var resonance_hint := false
 var hum_interval := 6.0
 var always_visible := false
+## Non-player sounds animate the creature; these options allow them to affect its challenge.
+@export var accept_blob_ping_progress := false
+@export var accept_world_object_ping_progress := false
 ## APPROACH: spikes grow if you move fast nearby (and push you back); come close calmly.
 var approach_tension := 0.0
 var approach_warmth := 0.0
@@ -55,6 +58,8 @@ var extra_draw: Callable
 
 
 func _ready() -> void:
+	add_to_group("ping_blob_sources")
+	add_to_group("ping_blob_receivers")
 	add_to_group("ping_blobs")
 	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
 	collision_layer = 1
@@ -76,10 +81,13 @@ func receive_ping(_source: Vector2, _is_echo: bool) -> void:
 
 
 func receive_ping_wave(wave: PingWave) -> void:
-	if wave.is_echo() or completed:
+	if not _accepts_ping_progress_from(wave) or completed:
+		_react_to_ping_visual(wave)
 		return
 	EchoMarker.spawn(global_position, _current_color(), radius, get_tree())
 	pinged.emit(wave)
+	_flash = maxf(_flash, 0.5)
+	_jolt = maxf(_jolt, 0.3)
 	if not awake:
 		_jolt = 0.3
 		return
@@ -116,6 +124,23 @@ func receive_ping_wave(wave: PingWave) -> void:
 				_finish_mode()
 			else:
 				_jolt = 1.0
+
+
+func _react_to_ping_visual(_wave: PingWave) -> void:
+	EchoMarker.spawn(global_position, _current_color(), radius, get_tree())
+	_flash = maxf(_flash, 0.5)
+	_jolt = maxf(_jolt, 0.35)
+
+
+func _accepts_ping_progress_from(wave: PingWave) -> bool:
+	match wave.get_origin_kind():
+		PingWave.Origin.PLAYER:
+			return true
+		PingWave.Origin.BLOB:
+			return accept_blob_ping_progress
+		PingWave.Origin.WORLD_OBJECT:
+			return accept_world_object_ping_progress
+	return false
 
 
 func slide() -> void:

@@ -228,10 +228,6 @@ func _draw_note_strip() -> void:
 			if freed >= needed:
 				for dot in range(3):
 					strip.draw_circle(center + Vector2(-6.0 + dot * 6.0, -radius - 8.0), 2.2, Color(1, 1, 1, 0.9))
-			else:
-				var text := "%d/%d" % [freed, needed]
-				var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-				strip.draw_string(font, center + Vector2(-width * 0.5, -radius - 5.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1, 1, 1, 0.45))
 		var label := "%s  %s" % [_key("echo_note_%d" % (index + 1), str(index + 1)), EchoNotes.name_for(index)]
 		var text_width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 		var text_color := Color(1, 1, 1, 1.0 if is_selected else 0.65)

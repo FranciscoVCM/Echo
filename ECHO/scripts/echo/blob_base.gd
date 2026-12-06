@@ -38,6 +38,8 @@ var _interaction_voice: AudioStreamPlayer2D
 
 
 func _ready() -> void:
+	add_to_group("ping_blob_sources")
+	add_to_group("ping_blob_receivers")
 	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
 	var collision_circle := _collision_shape.shape as CircleShape2D
 	if collision_circle != null:
@@ -111,9 +113,17 @@ func receive_ping_details(
 	charge: float,
 	tone_index: int,
 	frequency: float,
-	wave_id: int
+	wave_id: int,
+	origin_kind: int = PingWave.Origin.PLAYER,
+	can_trigger_blob_replies: bool = true,
+	relay_chain_id: int = 0,
+	relay_hop_count: int = 0,
+	relay_source_ids: PackedInt64Array = PackedInt64Array()
 ) -> void:
-	_ping_emitter.receive_ping_details(source_position, is_echo, charge, tone_index, frequency, wave_id)
+	_ping_emitter.receive_ping_details(
+		source_position, is_echo, charge, tone_index, frequency, wave_id,
+		origin_kind, can_trigger_blob_replies, relay_chain_id, relay_hop_count, relay_source_ids
+	)
 
 
 func set_fov_visible(is_in_view: bool) -> void:

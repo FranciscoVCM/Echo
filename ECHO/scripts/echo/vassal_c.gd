@@ -56,11 +56,13 @@ func meet_lines() -> Array:
 
 ## Pinging C itself: it hums its song again (it doesn't take answers directly).
 func receive_ping_wave(wave: PingWave) -> void:
-	if wave.is_echo() or completed:
+	if not _accepts_ping_progress_from(wave) or completed:
+		_react_to_ping_visual(wave)
 		return
 	EchoMarker.spawn(global_position, _current_color(), radius, get_tree())
 	pinged.emit(wave)
 	_jolt = 0.4
+	_flash = maxf(_flash, 0.5)
 	if awake and mode == Mode.MELODY:
 		hum_melody()
 		_hum_timer = hum_interval

@@ -3,7 +3,10 @@ extends RefCounted
 ## A compact, connected showcase map for the demo interactions.
 
 static func regions() -> Array:
-	return [{
+	return [main_areas(), spawn()]
+
+static func main_areas() -> Dictionary:
+	return {
 		"name": "demo",
 		"floor_color": Color(0.29, 0.34, 0.37),
 		"dark_zones": [
@@ -21,8 +24,6 @@ static func regions() -> Array:
 			[Vector2(-720.0, 1570.0), 140.0, 150.0, 0.12, 3115],
 			[Vector2(1275.0, 0.0), 300.0, 220.0, 0.12, 3107],
 			[Vector2(1250.0, 1080.0), 760.0, 530.0, 0.14, 3108],
-
-			[Vector2(0.0, 800.0), 200.0, 200.0, 0.13, 3154],
 		],
 		"corridors": [
 			[[Vector2(-660.0, -500.0), Vector2(-810.0, -600.0)], 190.0],
@@ -35,6 +36,7 @@ static func regions() -> Array:
 			[[Vector2(450.0, 0.0), Vector2(710.0, 0.0), Vector2(1000.0, 0.0)], 180.0],
 			[[Vector2(1250.0, 480.0), Vector2(1250.0, 700.0)], 200.0],
 			[[Vector2(670.0, 450.0), Vector2(900.0, 730.0)], 190.0],
+
 		],
 		"rocks": [
 			[Vector2(-280.0, -100.0), 74.0, 3110],
@@ -64,9 +66,9 @@ static func regions() -> Array:
 			[[Vector2(-170.0, -970.0), Vector2(-90.0, -970.0)], 22.0],
 		],
 		"pools": [[Vector2(1250.0, 1080.0), 430.0, 340.0, 3116]],
-		"currents": [[Vector2(955.0, 0.0), Vector2(180.0, 100.0), Vector2.LEFT]],
+		"currents": [[Vector2(2090.0, 1270.0), Vector2(200.0, 100.0), Vector2(0.8572, 0.5950)]],
 		"markers": {
-			"start": Vector2(0.0, 800.0),
+			"start": Vector2(3200.0, 1100.0),
 			"connection": Vector2(-1000.0, -700.0),
 			"shy": Vector2(1000.0, -700.0),
 			"follow": Vector2(-1000.0, 700.0),
@@ -77,4 +79,27 @@ static func regions() -> Array:
 			"long_ping": Vector2(1250.0, 1080.0),
 			"same_wave_angle": Vector2(-65.0, -330.0),
 		},
-	}]
+	}
+
+
+static func spawn() ->Dictionary:
+	return {
+		"name": "demo",
+		"floor_color": Color(0.29, 0.34, 0.37),
+		"dark_zones": [
+
+		],
+		"rooms": [
+			[Vector2(3200.0, 1100.0), 250.0, 200.0, 0.13, 3154],
+		],
+		"corridors": [
+			[[Vector2(2000.0, 1200.0), Vector2(2500.0, 1500.0),Vector2(3200.0, 1300.0)], 180.0],
+		],
+		"rocks": [
+			
+		],
+		"ridges": [
+
+		],
+		# "currents": [[Vector2(955.0, 0.0), Vector2(180.0, 100.0), Vector2.LEFT]],
+	}

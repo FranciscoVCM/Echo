@@ -2,9 +2,14 @@ class_name DemoContent
 extends Node2D
 ## Builds the standalone interaction showcase without touching story progress.
 
+signal all_interactions_completed
+
 const EXTRUDED_OBSTACLE_SCRIPT: Script = preload("res://scripts/world/extruded_world_obstacle.gd")
 const INVITATION_FLOWER_TEXTURE: Texture2D = preload("res://assets/images/demo_flower.png")
 const DEMO_INTERACTION_COUNT := 8
+const DASH_CURRENT_HINT_POSITION := Vector2(2193.0, 1352.0)
+const DASH_CURRENT_HINT_RADIUS := 150.0
+const DASH_CURRENT_HINT_DELAY := 7.0
 
 var creatures: Node2D
 var geometry: WorldGeometry
@@ -16,7 +21,52 @@ var _labels_visible := false
 var _built := false
 var _completed_interactions: Dictionary = {}
 var _interaction_counter: Label
+var _completion_sequence_started := false
+var _dash_current_interaction: BlobDashCurrentInteraction
+var _dash_hint_canvas: CanvasLayer
+var _dash_hint_label: Label
+var _dash_hint_elapsed := 0.0
+var _dash_hint_shown := false
+var _dash_current_crossed := false
 
+var freed_blobs: int = 0
+var total_blobs: int = 0
+
+
+func _process(delta: float) -> void:
+	if not _built or _dash_current_crossed or not is_instance_valid(player):
+		return
+	if is_instance_valid(_dash_current_interaction) and _dash_current_interaction.progress_done > 0:
+		_dash_current_crossed = true
+		_dash_hint_elapsed = 0.0
+		_hide_dash_current_hint()
+		return
+	if player.global_position.distance_to(DASH_CURRENT_HINT_POSITION) <= DASH_CURRENT_HINT_RADIUS:
+		_dash_hint_elapsed += delta
+		if _dash_hint_elapsed >= DASH_CURRENT_HINT_DELAY and not _dash_hint_shown:
+			_show_dash_current_hint()
+	else:
+		_dash_hint_elapsed = 0.0
+
+
+func _show_dash_current_hint() -> void:
+	if not is_instance_valid(_dash_hint_label):
+		return
+	_dash_hint_shown = true
+	_dash_hint_label.visible = true
+	var tween := create_tween()
+	tween.tween_property(_dash_hint_label, "modulate:a", 1.0, 1.0)
+
+
+func _hide_dash_current_hint() -> void:
+	if not is_instance_valid(_dash_hint_label) or not _dash_hint_shown:
+		return
+	var tween := create_tween()
+	tween.tween_property(_dash_hint_label, "modulate:a", 0.0, 0.35)
+	tween.tween_callback(func() -> void:
+		if is_instance_valid(_dash_hint_label):
+			_dash_hint_label.visible = false
+)
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_L:
@@ -40,6 +90,7 @@ func build() -> void:
 	_spawn_dash_current()
 	_spawn_long_ping_blob()
 	_spawn_same_wave_angle()
+	register_blob_signals()
 	queue_redraw()
 
 
@@ -160,7 +211,7 @@ func _spawn_dash_current() -> void:
 	var flow := zone.direction.normalized()
 	var start := zone.global_position - flow * 200.0
 	var finish := zone.global_position + flow * 200.0
-	_make_blob(start, 6, "NOTE", 28.0, {
+	var blob := _make_blob(start, 6, "NOTE", 28.0, {
 		"interaction_id": "dash_current",
 		"interaction_config": {
 			"current_zone": zone,
@@ -168,7 +219,26 @@ func _spawn_dash_current() -> void:
 			"dash_required_crossings": 2,
 		},
 	})
+	_dash_current_interaction = blob.get_node_or_null("Interaction") as BlobDashCurrentInteraction
+	_create_dash_current_hint()
 	_add_label(Vector2(1225.0, -125.0), "06 · DASH WITH ME")
+
+
+func _create_dash_current_hint() -> void:
+	_dash_hint_canvas = CanvasLayer.new()
+	_dash_hint_canvas.name = "DashCurrentTutorialHint"
+	_dash_hint_canvas.layer = 100
+	add_child(_dash_hint_canvas)
+	_dash_hint_label = Label.new()
+	_dash_hint_label.text = "Press Spacebar to pierce the air"
+	_dash_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_dash_hint_label.set_anchors_preset(Control.PRESET_CENTER)
+	_dash_hint_label.position = Vector2(-270.0, 45.0)
+	_dash_hint_label.size = Vector2(540.0, 40.0)
+	_dash_hint_label.modulate.a = 0.0
+	_dash_hint_label.visible = false
+	_dash_hint_label.add_theme_font_size_override("font_size", 18)
+	_dash_hint_canvas.add_child(_dash_hint_label)
 
 func _spawn_long_ping_blob() -> void:
 	var center := Vector2(1250.0, 1080.0)
@@ -225,6 +295,7 @@ func _make_blob(at: Vector2, note: int, need: String, radius: float, extras: Dic
 	if extras.has("call_interval"):
 		blob.call_interval = float(extras["call_interval"])
 	creatures.add_child(blob)
+	total_blobs += 1
 	return blob
 
 
@@ -258,7 +329,7 @@ func _track_group_completion(blobs: Array[EchoBlob], interaction_key: String) ->
 	var group := blobs[0].get_parent() as EchoBlobGroup
 	if group != null and not group.resolved.is_connected(_on_group_interaction_completed):
 		group.resolved.connect(_on_group_interaction_completed.bind(interaction_key))
-
+	total_blobs+=1
 
 func _on_single_interaction_completed(_blob: EchoBlob, interaction_key: String) -> void:
 	_mark_interaction_completed(interaction_key)
@@ -273,6 +344,8 @@ func _mark_interaction_completed(interaction_key: String) -> void:
 		return
 	_completed_interactions[interaction_key] = true
 	_refresh_interaction_counter()
+	if are_all_interactions_completed():
+		_start_completion_sequence()
 
 
 func _refresh_interaction_counter() -> void:
@@ -302,4 +375,114 @@ func _draw() -> void:
 		draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0.87, 0.91, 0.92))
 
 
+#Ending schenenigans
+func are_all_interactions_completed() -> bool:
+	return _completed_interactions.size() >= DEMO_INTERACTION_COUNT
 
+
+func _start_completion_sequence() -> void:
+	if _completion_sequence_started:
+		return
+	_completion_sequence_started = true
+	restore_entire_world()
+	await get_tree().create_timer(ColorGrading.LOCAL_COLOR_RETURN_DURATION + 0.35).timeout
+	if is_inside_tree():
+		all_interactions_completed.emit()
+
+func register_blob_signals() -> void:
+	for blob in creatures.get_children():
+		if blob is EchoBlob:
+			if not blob.freed.is_connected(_on_blob_freed):
+				blob.freed.connect(_on_blob_freed)
+		elif blob is EchoBlobGroup:
+			if not blob.resolved.is_connected(_on_blob_group_resolved):
+				blob.resolved.connect(_on_blob_group_resolved)
+
+func _on_blob_freed(_blob: EchoBlob) -> void:
+	_record_freed_blob()
+
+
+func _on_blob_group_resolved(_group: EchoBlobGroup) -> void:
+	_record_freed_blob()
+
+
+func _record_freed_blob() -> void:
+	freed_blobs += 1
+	print("Liberated blobs: ", freed_blobs)
+
+
+
+
+var world_restored: bool = false
+
+
+func restore_entire_world() -> void:
+	if world_restored:
+		return
+
+	var grading := get_tree().get_first_node_in_group("color_grading") as ColorGrading
+	if grading == null:
+		push_error("Cannot restore the demo world without its ColorGrading node.")
+		return
+
+	var bloom := get_tree().get_first_node_in_group("color_bloom") as ColorBloom
+	if bloom == null:
+		push_error("Cannot restore the demo world without its ColorBloom settings.")
+		return
+
+	if geometry == null:
+		push_error("Cannot restore the demo world without its WorldGeometry.")
+		return
+
+	var region := geometry.region_data("demo")
+	var polygons: Array = region.get("polygons", [])
+	if polygons.is_empty():
+		push_error("Cannot restore the demo world because its floor layout is empty.")
+		return
+
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var bounds := Rect2()
+	var has_bounds := false
+	for polygon: PackedVector2Array in polygons:
+		for point in polygon:
+			if has_bounds:
+				bounds = bounds.expand(point)
+			else:
+				bounds = Rect2(point, Vector2.ZERO)
+				has_bounds = true
+	if not has_bounds:
+		push_error("Cannot restore the demo world because its floor polygons are empty.")
+		return
+
+	const PATCH_SPACING := 160.0
+	const WALKABLE_MARGIN := 30.0
+	var spot_count := 0
+	var y := bounds.position.y + PATCH_SPACING * 0.5
+	while y < bounds.end.y:
+		var x := bounds.position.x + PATCH_SPACING * 0.5
+		while x < bounds.end.x:
+			var jitter := Vector2(
+				rng.randf_range(-PATCH_SPACING * 0.25, PATCH_SPACING * 0.25),
+				rng.randf_range(-PATCH_SPACING * 0.25, PATCH_SPACING * 0.25)
+			)
+			var at := Vector2(x, y) + jitter
+			if geometry.is_walkable(at, WALKABLE_MARGIN):
+				var color := EchoNotes.color_for(rng.randi_range(0, 6))
+				grading.add_local_color_return(
+					"world_return_%d" % spot_count,
+					at,
+					color,
+					bloom.blob_color_return_radius,
+					bloom.blob_color_return_strength
+				)
+				spot_count += 1
+			x += PATCH_SPACING
+		y += PATCH_SPACING
+
+	if spot_count == 0:
+		push_error("Cannot restore the demo world because no walkable floor was found.")
+		return
+
+	world_restored = true
+	print("World restoration completed: ", spot_count, " color spots")

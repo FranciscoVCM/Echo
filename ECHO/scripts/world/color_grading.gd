@@ -16,7 +16,7 @@ var area_full := Vector3.ZERO
 var bloom := 0.0
 var _material: ShaderMaterial
 var _time := 0.0
-const MAX_LOCAL_COLOR_RETURNS := 16
+const MAX_VISIBLE_LOCAL_COLOR_RETURNS := 128
 const LOCAL_COLOR_RETURN_DURATION := 2.4
 var _local_color_returns: Dictionary = {}
 var _next_local_return_id := 0
@@ -49,17 +49,7 @@ func add_local_color_return(return_id: String, at: Vector2, color: Color, radius
 		"radius": maxf(radius, 1.0),
 		"strength": clampf(strength, 0.0, 1.0),
 		"age": 0.0,
-		"created": _time,
 	}
-	if _local_color_returns.size() > MAX_LOCAL_COLOR_RETURNS:
-		var oldest_id := ""
-		var oldest_time := INF
-		for id in _local_color_returns:
-			var created := float(_local_color_returns[id]["created"])
-			if created < oldest_time:
-				oldest_time = created
-				oldest_id = str(id)
-		_local_color_returns.erase(oldest_id)
 	return key
 
 
@@ -113,7 +103,7 @@ func _apply() -> void:
 	_material.set_shader_parameter("time_s", _time)
 	var local_returns := PackedVector4Array()
 	var local_colors := PackedVector4Array()
-	for index in range(MAX_LOCAL_COLOR_RETURNS):
+	for index in range(MAX_VISIBLE_LOCAL_COLOR_RETURNS):
 		local_returns.append(Vector4.ZERO)
 		local_colors.append(Vector4.ZERO)
 	var index := 0
@@ -122,7 +112,7 @@ func _apply() -> void:
 	var visible_max := viewport_to_world * get_viewport().get_visible_rect().size
 	var visible_world := Rect2(visible_min, visible_max - visible_min)
 	for return_id in _local_color_returns:
-		if index >= MAX_LOCAL_COLOR_RETURNS:
+		if index >= MAX_VISIBLE_LOCAL_COLOR_RETURNS:
 			break
 		var entry: Dictionary = _local_color_returns[return_id]
 		var at: Vector2 = entry["position"]

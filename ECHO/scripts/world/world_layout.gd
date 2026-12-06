@@ -7,6 +7,8 @@ extends RefCounted
 ##   corridors [[points...], width]                                 curved passages
 ##   rocks     [center, radius, seed]                               solid obstacles
 ##   ridges    [[points...], thickness]                             curved solid walls (maze-like bits)
+##   dark_region true                                                 marks all of a region as dark for shared FOV/interactions
+##   dark_zones [polygons...]                                         marks smaller dark zones within a region
 ##   sites     [center, radius]                                     where PCG places encounters
 ##   markers   name -> position                                     hand-placed content anchors
 ##
@@ -160,6 +162,7 @@ static func _clearing() -> Dictionary:
 static func _vista() -> Dictionary:
 	return {
 		"name": "vista", "title": "Caves of Sight", "floor_color": Color(0.50, 0.42, 0.14),
+		"dark_region": true,
 		"flora": [Color(0.95, 0.85, 0.4), Color(0.9, 0.7, 0.3), Color(0.8, 0.9, 0.6)],
 		"rooms": [
 			[Vector2(-1800, 0), 330, 270, 0.15, 31],

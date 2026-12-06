@@ -7,8 +7,10 @@ const PLAYER_SCENE: PackedScene = preload("res://scenes/player.tscn")
 const ENDING_SCRIPT: Script = preload("res://scripts/ui/ending_screen.gd")
 const PAUSE_SCRIPT: Script = preload("res://scripts/ui/pause_menu.gd")
 const DEBUG_SCRIPT: Script = preload("res://scripts/ui/debug_panel.gd")
+const DEMO_END_CARD_SCRIPT: Script = preload("res://scripts/ui/demo_end_card.gd")
 const DEMO_LAYOUT_SCRIPT: Script = preload("res://scripts/world/demo_layout.gd")
 const DEMO_CONTENT_SCRIPT: Script = preload("res://scripts/world/demo_content.gd")
+const AMBIENT_PARTICLES_SCRIPT: Script = preload("res://scripts/world/ambient_particles.gd")
 ## K is the black ink: once it is back, the Nascente turns deep black.
 const BLACK_NASCENTE := Color(0.11, 0.11, 0.13)
 ## Where K rests at the end: the top of the sanctum (where the touch stage happens).
@@ -20,6 +22,8 @@ var geometry: WorldGeometry
 var player: PlayerController
 var emitter: PingEmitter
 var fov: EchoFov
+var _ambient_particles: Node2D
+var _exterior_darkness := 0.0
 var grading: ColorGrading
 var bloom: ColorBloom
 var hud: EchoHud
@@ -27,7 +31,6 @@ var dialogue: DialogueBox
 var k_body: VassalBody
 var vassals: Dictionary = {}
 var current_region := ""
-var _demo_dark_zones: Array = []
 
 var _game: Node
 var _creatures: Node2D
@@ -39,9 +42,9 @@ var _debug_chords_enabled := false
 var _final_stage := -1
 var _final_fragments: Array[EchoBlob] = []
 var _final_trio: EchoBlobGroup
-var _vision_target := 260.0
-var _opacity_target := 0.7
+const DARK_PING_VISION_BONUS := 13.0
 var _pause_menu: CanvasLayer
+var _demo_reset_confirmation: ConfirmationDialog
 var companion: KCompanion
 var currents: Array[CurrentZone] = []
 var _intro_running := false
@@ -100,11 +103,8 @@ func _ready() -> void:
 			if region["name"] == "hub":
 				region["floor_color"] = BLACK_NASCENTE
 	geometry.build(layout)
-	if demo_mode:
-		_demo_dark_zones = geometry.region_data("demo").get("dark_zones", [])
 	_spawn_currents()
-	if not demo_mode:
-		_scatter_flora()
+	_scatter_flora()
 	grading = ColorGrading.new()
 	add_child(grading)
 	var rects: Array = [Rect2(-2000.0, -1600.0, 4000.0, 3200.0)] if demo_mode else []
@@ -117,6 +117,14 @@ func _ready() -> void:
 	add_child(bloom)
 	if not demo_mode:
 		bloom.build(geometry)
+	var ambient_layer := CanvasLayer.new()
+	ambient_layer.name = "AmbientParticleLayer"
+	ambient_layer.layer = 2
+	ambient_layer.follow_viewport_enabled = true
+	_ambient_particles = AMBIENT_PARTICLES_SCRIPT.new() as Node2D
+	_ambient_particles.name = "AmbientParticles"
+	ambient_layer.add_child(_ambient_particles)
+	add_child(ambient_layer)
 	var ping_layer := CanvasLayer.new()
 	ping_layer.name = "PingLayer"
 	ping_layer.layer = 2
@@ -130,7 +138,7 @@ func _ready() -> void:
 	fov.target = player
 	fov.add_to_group("player_fov")
 	add_child(fov)
-	fov.set_world_segments(geometry.segments)
+	fov.set_world_segments(geometry.segments, geometry.get_vision_rock_polygons(), geometry.outer_loops)
 	hud = EchoHud.new()
 	add_child(hud)
 	if demo_mode:
@@ -160,8 +168,10 @@ func _ready() -> void:
 		demo_content.set("geometry", geometry)
 		demo_content.set("player", player)
 		demo_content.set("currents", currents)
+		demo_content.connect("all_interactions_completed", _on_demo_interactions_completed)
 		add_child(demo_content)
 		demo_content.call("build")
+		fov.set_world_segments(geometry.segments, geometry.get_vision_rock_polygons(), geometry.outer_loops)
 		return
 	dialogue = DialogueBox.new()
 	add_child(dialogue)
@@ -225,6 +235,26 @@ func _exit_tree() -> void:
 func _on_playtest_session_status(message: String, _active: bool, _run_number: int) -> void:
 	if hud != null and is_instance_valid(hud):
 		hud.show_message(message, 6.0)
+
+
+func _on_demo_interactions_completed() -> void:
+	if not demo_mode:
+		return
+	_debug_chords_enabled = true
+	_apply_tone()
+	player.controls_enabled = false
+	emitter.input_enabled = false
+	var end_card := DEMO_END_CARD_SCRIPT.new() as CanvasLayer
+	end_card.connect("continue_pressed", _on_demo_end_continue_pressed)
+	add_child(end_card)
+	get_tree().paused = true
+
+
+func _on_demo_end_continue_pressed() -> void:
+	get_tree().paused = false
+	player.controls_enabled = true
+	emitter.input_enabled = true
+	hud.show_message("Q for chord mode", 4.0)
 
 
 func _key(action: String) -> String:
@@ -291,7 +321,6 @@ func _spawn_player() -> void:
 		if _game.progress["clearing_done"]:
 			start = geometry.region_data("hub")["markers"]["test_start"]
 	player.position = start
-	player.add_to_group("player")
 	_creatures.add_child(player)
 	var camera := Camera2D.new()
 	camera.name = "Camera2D"
@@ -399,7 +428,7 @@ func _spawn_area(area: String, specs: Array) -> void:
 			_set_piece_spots.append([spec["group"], center / spec["blobs"].size(), area])
 		for blob in EncounterSpawner.spawn(spec, _creatures, geometry):
 			_register_blob(blob, area)
-	fov.set_world_segments(geometry.segments)
+	fov.set_world_segments(geometry.segments, geometry.get_vision_rock_polygons(), geometry.outer_loops)
 	_refresh_area_ease()
 
 
@@ -511,6 +540,7 @@ func _process(delta: float) -> void:
 	var region := geometry.region_at(player.global_position)
 	if region != "" and region != current_region:
 		_enter_region(region)
+	_update_exterior_darkness(delta)
 	_update_theme(delta)
 	_update_final(delta)
 	_update_status()
@@ -554,17 +584,20 @@ func _region_title(region: String) -> String:
 	return data.get("title", "")
 
 
-func is_in_demo_dark_zone(point: Vector2) -> bool:
-	for zone in _demo_dark_zones:
-		var polygon: PackedVector2Array = zone
-		if polygon.size() >= 3 and Geometry2D.is_point_in_polygon(point, polygon):
-			return true
-	return false
-
-
-## Generic dark-zone query used by reusable blob guidance interactions.
+## Checks dark-zone data on every world region, independent of the active scene layout.
 func is_in_dark_zone(point: Vector2) -> bool:
-	return is_in_demo_dark_zone(point)
+	if geometry == null:
+		return false
+	for region in geometry.regions:
+		for zone in region.get("dark_zones", []):
+			var zone_polygon: PackedVector2Array = zone
+			if zone_polygon.size() >= 3 and Geometry2D.is_point_in_polygon(point, zone_polygon):
+				return true
+		if bool(region.get("dark_region", false)):
+			for region_polygon in region.get("polygons", []):
+				if region_polygon.size() >= 3 and Geometry2D.is_point_in_polygon(point, region_polygon):
+					return true
+	return false
 
 
 func _player_ping_is_propagating() -> bool:
@@ -572,50 +605,72 @@ func _player_ping_is_propagating() -> bool:
 		if not candidate is PingWave:
 			continue
 		var wave := candidate as PingWave
-		if not wave.is_echo() and wave.get_source() == player and wave.is_propagating():
+		if wave.get_origin_kind() == PingWave.Origin.PLAYER and wave.get_source() == player and wave.is_propagating():
 			return true
 	return false
+
+
+func _dark_ping_vision_bonus(fog_opacity: float) -> float:
+	if player == null or fog_opacity < 0.8 or not is_in_dark_zone(player.global_position):
+		return 0.0
+	return DARK_PING_VISION_BONUS if _player_ping_is_propagating() else 0.0
 
 
 func _update_demo_fog(delta: float) -> void:
 	if fov == null or player == null or geometry == null:
 		return
-	var target_vision := 260.0
+	_update_exterior_darkness(delta)
+	var target_vision := 397.0
 	var target_opacity := 0.7
-	if is_in_demo_dark_zone(player.global_position):
-		target_vision = 95.0 if _player_ping_is_propagating() else 85.0
+	if is_in_dark_zone(player.global_position):
+		target_vision = 143.0
 		target_opacity = 0.97
+	target_vision += _dark_ping_vision_bonus(target_opacity)
 	var blend := 1.0 - exp(-delta * 2.0)
 	fov.vision_radius = lerpf(fov.vision_radius, target_vision, blend)
 	fov.fog_opacity = lerpf(fov.fog_opacity, target_opacity, blend)
 
 
+func _update_exterior_darkness(delta: float) -> void:
+	if fov == null or player == null:
+		return
+	var dark := is_in_dark_zone(player.global_position)
+	if not demo_mode and (_game.is_vassal_freed("Y") or _game.is_vassal_freed("K")):
+		dark = false
+	var target := 1.0 if dark else 0.0
+	_exterior_darkness = lerpf(_exterior_darkness, target, 1.0 - exp(-delta * 2.0))
+	fov.exterior_fog = _exterior_darkness
+	if is_instance_valid(_ambient_particles):
+		_ambient_particles.call("set_darkness", _exterior_darkness)
+
+
 func _update_theme(delta: float) -> void:
-	var vision := 260.0
+	var vision := 397.0
 	var opacity := 0.7
 	match current_region:
 		"clearing":
-			vision = 280.0
+			vision = 423.0
 			opacity = 0.6
 		"hub":
-			vision = 300.0
+			vision = 449.0
 			opacity = 0.58
 		"vista":
 			var area_attunement := _area_ease("vista")
-			vision = lerpf(85.0, 250.0, area_attunement)
+			vision = lerpf(143.0, 384.0, area_attunement)
 			opacity = lerpf(0.97, 0.86, area_attunement)
 			if _game.is_vassal_freed("Y"):
-				vision = 290.0
+				vision = 436.0
 				opacity = 0.66  # the light came back to the caves
 		"som", "tato":
-			vision = 260.0
+			vision = 397.0
 			opacity = 0.7
 	if _final_stage == 1:
-		vision = 110.0
+		vision = 176.0
 		opacity = 0.96
 	if _game.is_vassal_freed("K"):
-		vision = 420.0 + _vision_boost
+		vision = 605.0 + _vision_boost
 		opacity = 0.35 - _vision_boost / 3000.0
+	vision += _dark_ping_vision_bonus(opacity)
 	fov.vision_radius = lerpf(fov.vision_radius, vision, 1.0 - exp(-delta * 2.0))
 	fov.fog_opacity = lerpf(fov.fog_opacity, opacity, 1.0 - exp(-delta * 2.0))
 	var lights: Array = []
@@ -697,7 +752,6 @@ func _apply_tone() -> void:
 func _toggle_chord() -> void:
 	var pc := EchoNotes.pitch_class(emitter.ping_tone_index)
 	if not _debug_chords_enabled and _game.unlocked_chords().is_empty():
-		hud.show_message("You have not learned any chords yet: help 5 blobs with the same note.", 3.0)
 		return
 	if not _debug_chords_enabled and not _game.is_chord_unlocked(pc):
 		var known: Array[String] = []
@@ -1106,7 +1160,7 @@ func _start_final_stage(stage: int) -> void:
 			say([["K", "Ninguém se encontra sozinho. Chama as três ao mesmo tempo."]])
 			for pillar in [Vector2(-95, -40), Vector2(95, -40)]:
 				geometry.add_dynamic_obstacle(WorldGeometry.noisy_ellipse(pillar, 34, 34, 0.15, 999, 16))
-			fov.set_world_segments(geometry.segments)
+			fov.set_world_segments(geometry.segments, geometry.get_vision_rock_polygons(), geometry.outer_loops)
 			var spec := {"id": "k:trio", "area": "k", "group": "same_wave", "blobs": [
 				{"id": "", "pos": [-205, -70], "note": 6, "need": "NOTE"},
 				{"id": "", "pos": [205, -70], "note": 6, "need": "NOTE"},
@@ -1233,10 +1287,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if demo_mode and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_R:
-		var viewport := get_viewport()
-		if viewport != null:
-			viewport.set_input_as_handled()
-		get_tree().reload_current_scene()
+		get_viewport().set_input_as_handled()
+		_show_demo_reset_confirmation()
 		return
 	if event.is_action_pressed("echo_chord"):
 		_toggle_chord()
@@ -1256,6 +1308,35 @@ func _unhandled_input(event: InputEvent) -> void:
 	else:
 		return
 	get_viewport().set_input_as_handled()
+
+
+func _show_demo_reset_confirmation() -> void:
+	if is_instance_valid(_demo_reset_confirmation):
+		_demo_reset_confirmation.popup_centered()
+		return
+	_demo_reset_confirmation = ConfirmationDialog.new()
+	_demo_reset_confirmation.title = "Reset Demo"
+	_demo_reset_confirmation.dialog_text = "Are you sure you want to reset the demo?"
+	_demo_reset_confirmation.ok_button_text = "Yes"
+	_demo_reset_confirmation.cancel_button_text = "No"
+	_demo_reset_confirmation.process_mode = Node.PROCESS_MODE_ALWAYS
+	_demo_reset_confirmation.confirmed.connect(_confirm_demo_reset)
+	_demo_reset_confirmation.canceled.connect(_cancel_demo_reset)
+	add_child(_demo_reset_confirmation)
+	get_tree().paused = true
+	_demo_reset_confirmation.popup_centered()
+
+
+func _confirm_demo_reset() -> void:
+	get_tree().paused = false
+	get_tree().reload_current_scene()
+
+
+func _cancel_demo_reset() -> void:
+	get_tree().paused = false
+	if is_instance_valid(_demo_reset_confirmation):
+		_demo_reset_confirmation.queue_free()
+	_demo_reset_confirmation = null
 
 
 # --- DEBUG (B panel; testing only) ---------------------------------------------------------

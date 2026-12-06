@@ -8,8 +8,12 @@ extends Node2D
 @export var footprint_shadow_color := Color(0.025, 0.035, 0.045, 0.2)
 @export var outline_color := Color(0.55, 0.6, 0.65, 0.35)
 @export_range(0.5, 4.0, 0.25) var outline_width := 3.0
+@export_range(0.05, 1.0, 0.05) var fov_fade_duration := 0.24
 
 var _footprint := PackedVector2Array()
+var _fov_visibility_initialized := false
+var _fov_target_visible := true
+var _fov_tween: Tween
 
 
 func configure(world_polygon: PackedVector2Array) -> void:
@@ -25,6 +29,43 @@ func configure(world_polygon: PackedVector2Array) -> void:
 	for point in world_polygon:
 		_footprint.append(point - position)
 	queue_redraw()
+
+
+func get_fov_test_position_from(observer_position: Vector2) -> Vector2:
+	# Test the rock's nearest raised edge, not its center. The center is inside the
+	# obstacle's own occlusion polygon and therefore always appears to be in shadow.
+	var nearest_point := to_global(_footprint[0] + Vector2.UP * extrusion_height)
+	var nearest_distance := observer_position.distance_squared_to(nearest_point)
+	for index in range(_footprint.size()):
+		var next_index := (index + 1) % _footprint.size()
+		var edge_start := to_global(_footprint[index] + Vector2.UP * extrusion_height)
+		var edge_end := to_global(_footprint[next_index] + Vector2.UP * extrusion_height)
+		var candidate := Geometry2D.get_closest_point_to_segment(observer_position, edge_start, edge_end)
+		var distance := observer_position.distance_squared_to(candidate)
+		if distance < nearest_distance:
+			nearest_point = candidate
+			nearest_distance = distance
+	return nearest_point
+
+
+func set_fov_visible(is_in_view: bool) -> void:
+	if not _fov_visibility_initialized:
+		_fov_visibility_initialized = true
+		_fov_target_visible = is_in_view
+		visible = is_in_view
+		modulate.a = 1.0
+		return
+	if _fov_target_visible == is_in_view:
+		return
+	_fov_target_visible = is_in_view
+	if _fov_tween != null and _fov_tween.is_running():
+		_fov_tween.kill()
+	if is_in_view:
+		visible = true
+	_fov_tween = create_tween()
+	_fov_tween.tween_property(self, "modulate:a", 1.0 if is_in_view else 0.0, fov_fade_duration)
+	if not is_in_view:
+		_fov_tween.tween_callback(hide)
 
 
 func _draw() -> void:

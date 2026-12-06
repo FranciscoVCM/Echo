@@ -28,8 +28,11 @@ static func spawn(spec: Dictionary, parent: Node, geometry: WorldGeometry) -> Ar
 		group.interaction_id = group_interaction
 		container = group
 	var blobs: Array[EchoBlob] = []
+	# Shift each encounter as a unit: individual blob identities vary between runs,
+	# while authored musical relationships (shared notes and intervals) stay intact.
+	var note_shift := randi_range(0, EchoNotes.NOTE_COUNT - 1)
 	for data in spec["blobs"]:
-		var blob := make_blob(data, spec.get("area", ""))
+		var blob := make_blob(data, spec.get("area", ""), note_shift)
 		container.add_child(blob)
 		blobs.append(blob)
 	if group != null:
@@ -38,37 +41,59 @@ static func spawn(spec: Dictionary, parent: Node, geometry: WorldGeometry) -> Ar
 	return blobs
 
 
-static func make_blob(data: Dictionary, area: String) -> EchoBlob:
+static func make_blob(data: Dictionary, area: String, note_shift: int = -1) -> EchoBlob:
+	if note_shift < 0:
+		note_shift = randi_range(0, EchoNotes.NOTE_COUNT - 1)
+	var randomized_data := _transpose_blob_notes(data, note_shift)
 	var blob := BLOB_SCENE.instantiate() as EchoBlob
-	blob.name = "Blob_" + str(data.get("id", "x")).replace(":", "_")
-	blob.position = Vector2(data["pos"][0], data["pos"][1])
-	blob.blob_id = str(data.get("id", ""))
+	blob.name = "Blob_" + str(randomized_data.get("id", "x")).replace(":", "_")
+	blob.position = Vector2(randomized_data["pos"][0], randomized_data["pos"][1])
+	blob.blob_id = str(randomized_data.get("id", ""))
 	blob.area = area
-	blob.interaction_id = str(data.get("interaction_id", ""))
-	blob.note = int(data.get("note", 0))
-	blob.need = NEEDS.get(str(data.get("need", "NOTE")), EchoBlob.Need.NOTE)
-	blob.required_hits = int(data.get("hits", 1))
-	blob.hidden_until_pinged = bool(data.get("hidden", false))
-	blob.grey = bool(data.get("grey", false))
-	blob.singer = bool(data.get("singer", false))
-	blob.reset_melody_on_wrong_note = bool(data.get("reset_melody_on_wrong_note", false))
-	if data.has("shy_silence"):
-		blob.shy_silence = float(data["shy_silence"])
-	if data.has("stim_window"):
-		blob.stim_window = float(data["stim_window"])
-	if data.has("warmth_duration"):
-		blob.warmth_duration = float(data["warmth_duration"])
-	if data.has("melody"):
+	blob.interaction_id = str(randomized_data.get("interaction_id", ""))
+	blob.note = int(randomized_data.get("note", 0))
+	blob.need = NEEDS.get(str(randomized_data.get("need", "NOTE")), EchoBlob.Need.NOTE)
+	blob.required_hits = int(randomized_data.get("hits", 1))
+	blob.hidden_until_pinged = bool(randomized_data.get("hidden", false))
+	blob.grey = bool(randomized_data.get("grey", false))
+	blob.singer = bool(randomized_data.get("singer", false))
+	blob.reset_melody_on_wrong_note = bool(randomized_data.get("reset_melody_on_wrong_note", false))
+	if randomized_data.has("shy_silence"):
+		blob.shy_silence = float(randomized_data["shy_silence"])
+	if randomized_data.has("stim_window"):
+		blob.stim_window = float(randomized_data["stim_window"])
+	if randomized_data.has("warmth_duration"):
+		blob.warmth_duration = float(randomized_data["warmth_duration"])
+	if randomized_data.has("melody"):
 		var melody := PackedInt32Array()
-		for degree in data["melody"]:
+		for degree in randomized_data["melody"]:
 			melody.append(int(degree))
 		blob.melody = melody
-	if data.has("nest"):
-		blob.nest_position = Vector2(data["nest"][0], data["nest"][1])
-	blob.anchored = bool(data.get("anchored", false))
-	if data.has("radius"):
-		blob.body_radius = float(data["radius"])
-	if data.has("interaction_id"):
-		var configuration: Dictionary = data.get("interaction_config", {})
-		BlobInteractionCatalog.attach_to_blob(blob, str(data["interaction_id"]), configuration)
+	if randomized_data.has("nest"):
+		blob.nest_position = Vector2(randomized_data["nest"][0], randomized_data["nest"][1])
+	blob.anchored = bool(randomized_data.get("anchored", false))
+	if randomized_data.has("radius"):
+		blob.body_radius = float(randomized_data["radius"])
+	if randomized_data.has("interaction_id"):
+		var configuration: Dictionary = randomized_data.get("interaction_config", {})
+		BlobInteractionCatalog.attach_to_blob(blob, str(randomized_data["interaction_id"]), configuration)
 	return blob
+
+
+static func _transpose_blob_notes(data: Dictionary, shift: int) -> Dictionary:
+	var result: Dictionary = data.duplicate(true)
+	result["note"] = EchoNotes.pitch_class(int(result.get("note", 0)) + shift)
+	if result.has("melody"):
+		result["melody"] = _transpose_melody(result["melody"], shift)
+	if result.get("interaction_config", null) is Dictionary:
+		var configuration: Dictionary = result["interaction_config"]
+		if configuration.has("melody"):
+			configuration["melody"] = _transpose_melody(configuration["melody"], shift)
+	return result
+
+
+static func _transpose_melody(source: Array, shift: int) -> Array:
+	var melody: Array = []
+	for degree in source:
+		melody.append(EchoNotes.pitch_class(int(degree) + shift))
+	return melody

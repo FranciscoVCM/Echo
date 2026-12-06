@@ -62,7 +62,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _on_ping_wave(wave: PingWave) -> void:
-	if is_completed or wave == null or wave.is_echo():
+	if is_completed or wave == null:
 		return
 	if phase == Phase.IDLE and wave.global_position.distance_to(blob.global_position) <= notice_radius:
 		_begin_leading()

@@ -25,6 +25,10 @@ enum Need {
 enum State { LOST, WAKING, FREED }
 
 const PROXIMITY_CLOSE := 130.0
+const DASH_HIT_REACTION_DURATION := 0.42
+const PATIENCE_BREAK_LUNGE_DURATION := 0.3
+const ANGRY_BROW_FADE_DURATION := 0.22
+const RELAY_CHAIN_MEMORY_MSEC := 60000
 
 @export_category("Echo Blob")
 @export var blob_id := ""
@@ -45,6 +49,10 @@ const PROXIMITY_CLOSE := 130.0
 @export var reset_melody_on_wrong_note := false
 ## Lets an attached interaction consume Ping waves instead of the standard need logic.
 @export var intercept_interaction_pings := false
+## Incoming non-player Pings always produce sensory feedback. These options separately
+## control whether blob/object Pings may advance this creature's ordinary need.
+@export var accept_blob_pings_for_progress := false
+@export var accept_world_object_pings_for_progress := false
 
 ## NPC dash state shared with reusable dash interactions.
 var dash_visual_enabled := false
@@ -70,6 +78,8 @@ var dash_sequence := 0
 @export_range(100.0, 500.0, 10.0) var cautious_radius := 240.0
 @export_range(1.0, 15.0, 0.5) var warmth_duration := 4.0
 @export_range(50.0, 250.0, 5.0) var warmth_radius := 100.0
+## Frightened blobs answer with a smaller pulse than the player's shortest Ping.
+@export_range(30.0, 140.0, 5.0) var gentle_reply_range := 100.0
 @export var melody := PackedInt32Array()
 @export var nest_position := Vector2.ZERO
 @export_range(20.0, 120.0, 5.0) var nest_radius := 46.0
@@ -78,6 +88,13 @@ var dash_sequence := 0
 @export_range(2.0, 30.0, 0.5) var call_interval := 7.0
 @export_range(-40.0, 6.0, 1.0) var voice_volume_db := -19.0
 @export_range(80.0, 600.0, 10.0) var answer_range := 260.0
+
+@export_category("Patience")
+@export_range(2, 3, 1) var patience_min_dash_hits := 2
+@export_range(2, 3, 1) var patience_max_dash_hits := 3
+@export_range(6.0, 12.0, 0.5) var patience_min_recovery := 6.0
+@export_range(6.0, 12.0, 0.5) var patience_max_recovery := 12.0
+@export_range(4.0, 28.0, 1.0) var patience_break_lunge_distance := 16.0
 
 ## Shared references / options set by the world.
 static var always_show_note_names := false
@@ -129,6 +146,21 @@ var _flee_target := Vector2.ZERO
 ## Seconds a pinged blob stays visible even in the dark (its echo).
 var _echo_reveal := 0.0
 var _fleeing := false
+var _dash_hit_reaction_remaining := 0.0
+var _dash_hit_strength := 0.0
+var _dash_hit_direction := Vector2.RIGHT
+var _dash_hit_eye_remaining := 0.0
+var _dash_hit_eyes_closed := false
+var _patience_hit_count := 0
+var _patience_hit_limit := 2
+var _patience_recovery_remaining := 0.0
+var _patience_recovery_duration := 0.0
+var _angry_brow_fade_remaining := 0.0
+var _patience_lunge_remaining := 0.0
+var _patience_lunge_direction := Vector2.LEFT
+var _patience_lunge_strength := 0.0
+var _recent_relay_chains: Dictionary = {}
+var _relay_memory_cleanup_remaining := 0.0
 var _voice: AudioStreamPlayer2D
 var _sing_queue: Array[int] = []
 var _sing_timer := 0.0
@@ -152,6 +184,8 @@ func _ready() -> void:
 	_ping_emitter.ping_tone_index = note
 	_ping_emitter.ping_color = _display_color()
 	_ping_emitter.ping_cooldown = 1.2
+	_ping_emitter.play_echo_sample = true
+	_patience_hit_limit = _roll_patience_hit_limit()
 	_voice = AudioStreamPlayer2D.new()
 	_voice.name = "Voice"
 	_voice.max_distance = 1100.0
@@ -169,11 +203,19 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	super._process(delta)
+	_relay_memory_cleanup_remaining -= delta
+	if _relay_memory_cleanup_remaining <= 0.0:
+		_prune_expired_relay_chains()
+		_relay_memory_cleanup_remaining = 5.0
 	_time += delta
 	_jolt = move_toward(_jolt, 0.0, delta * 2.5)
 	_hit_flash = move_toward(_hit_flash, 0.0, delta * 1.8)
 	_droop = move_toward(_droop, 0.0, delta * 0.8)
 	_scared = move_toward(_scared, 0.0, delta * 1.2)
+	_dash_hit_reaction_remaining = maxf(_dash_hit_reaction_remaining - delta, 0.0)
+	_dash_hit_eye_remaining = maxf(_dash_hit_eye_remaining - delta, 0.0)
+	_patience_lunge_remaining = maxf(_patience_lunge_remaining - delta, 0.0)
+	_process_patience(delta)
 	_call_ring = move_toward(_call_ring, 0.0, delta * 0.7)
 	var trail_target := 1.0 if dash_visual_enabled and dash_active else 0.0
 	var trail_fade := 0.035 if dash_active else 0.14
@@ -333,8 +375,18 @@ func _move_toward_target(_delta: float, speed: float) -> void:
 	velocity = offset.normalized() * speed
 	_slide()
 	if get_slide_collision_count() > 0:
-		_fleeing = false
-		velocity = Vector2.ZERO
+		if need == Need.GENTLE:
+			# When direct retreat is blocked, slip along the contacted surface
+			# instead of cancelling the frightened response at the first wall.
+			var wall_normal := get_slide_collision(0).get_normal()
+			var along_wall := wall_normal.orthogonal().normalized()
+			var away_from_player := (global_position - player.global_position).normalized() if player != null else offset.normalized()
+			if along_wall.dot(away_from_player) < (-along_wall).dot(away_from_player):
+				along_wall = -along_wall
+			_flee_target = global_position + along_wall * 120.0
+		else:
+			_fleeing = false
+			velocity = Vector2.ZERO
 
 
 ## Adds an expressive symbol to every shared interaction reaction.
@@ -392,7 +444,7 @@ func set_dormant(value: bool) -> void:
 
 
 func receive_ping_wave(wave: PingWave) -> void:
-	if wave.is_echo() or dormant:
+	if dormant:
 		return
 	var source := wave.get_source()
 	var is_player_ping := source != null and is_instance_valid(source) and source.is_in_group("player")
@@ -418,38 +470,84 @@ func receive_ping_wave(wave: PingWave) -> void:
 	if state != State.FREED and (not visible or modulate.a < 0.5):
 		EchoMarker.spawn(global_position, _display_color(), body_radius, get_tree())
 		_echo_reveal = 2.2  # the blob itself shows up with its echo
+	if _patience_recovery_remaining > 0.0:
+		return
+	_hit_flash = maxf(_hit_flash, 0.4)
+	_jolt = maxf(_jolt, 0.32)
+	if state == State.FREED:
+		_set_emote("♥", 0.55)
+	_try_blob_ping_response(wave)
 	if intercept_interaction_pings:
 		interaction_ping_wave_received.emit(wave)
+		# Completed blobs keep their ambient response; active interactions still own their Ping logic.
+		if state != State.FREED:
+			return
+	if state == State.LOST and _is_strong_gentle_ping(wave):
+		_on_lost_ping(wave, false)
+		return
+	if state == State.WAKING:
+		# The SHY need explicitly requires silence from every sound source.
+		startle()
+		if group != null and group.mode == EchoBlobGroup.Mode.TOGETHER:
+			group.on_chorus_startled(self)
+		return
+	if not _accepts_ping_progress_from(wave):
+		# We still showed the hit reaction above; another creature's sound does not
+		# silently complete this need unless the blob has explicitly opted in.
 		return
 	var matched := wave.carries_pitch_class(_expected_note())
 	match state:
 		State.LOST:
 			_on_lost_ping(wave, matched)
-		State.WAKING:
-			# Any sound at all, right note or not, startles it and restarts its calm.
-			startle()
-			if group != null and group.mode == EchoBlobGroup.Mode.TOGETHER:
-				group.on_chorus_startled(self)
 		State.FREED:
-			_hit_flash = 0.5
+			pass
+
+
+func _is_strong_gentle_ping(wave: PingWave) -> bool:
+	if need != Need.GENTLE:
+		return false
+	var charge_limit := lerpf(gentle_max_charge, minf(gentle_max_charge + 0.3, 0.9), attunement)
+	return wave.get_charge() > charge_limit
+
+
+func _accepts_ping_progress_from(wave: PingWave) -> bool:
+	match wave.get_origin_kind():
+		PingWave.Origin.PLAYER:
+			return true
+		PingWave.Origin.BLOB:
+			return accept_blob_pings_for_progress
+		PingWave.Origin.WORLD_OBJECT:
+			return accept_world_object_pings_for_progress
+	return false
 
 
 func _on_lost_ping(wave: PingWave, matched: bool) -> void:
+	if _is_strong_gentle_ping(wave):
+		hits = 0
+		_scared = 1.0
+		_fleeing = not anchored
+		_flee_target = global_position + (global_position - wave.global_position).normalized() * 90.0
+		play_interaction_feedback("negative", 0.9)
+		_add_stat("scares")
+		_play_voice(note, -6.0)
+		return
+	if not _accepts_ping_progress_from(wave):
+		return
 	if group != null and group.mode == EchoBlobGroup.Mode.TOGETHER and need == Need.SHY:
 		if matched:
 			group.on_chorus_pinged(self, wave.get_instance_id())
 		else:
-			_answer()
+			_answer(wave)
 		return
 	if group != null and group.mode != EchoBlobGroup.Mode.TOGETHER:
 		if matched:
 			_hit_flash = 1.0
 		else:
-			_answer()
+			_answer(wave)
 		group.on_member_pinged(self, matched, wave.get_instance_id())
 		return
 	if need == Need.PUSH:
-		_answer()
+		_answer(wave)
 		return
 	if not matched:
 		if need == Need.MELODY:
@@ -463,7 +561,7 @@ func _on_lost_ping(wave: PingWave, matched: bool) -> void:
 				return
 			_play_voice(_expected_note(), 0.0)
 		else:
-			_answer()
+			_answer(wave)
 		return
 	var distance := wave.global_position.distance_to(global_position)
 	match need:
@@ -476,16 +574,7 @@ func _on_lost_ping(wave: PingWave, matched: bool) -> void:
 				_stim_remaining = stim_window
 			_count_hit()
 		Need.GENTLE:
-			var max_charge := lerpf(gentle_max_charge, minf(gentle_max_charge + 0.3, 0.9), attunement)
-			if wave.get_charge() > max_charge:
-				hits = 0
-				_scared = 1.0
-				_fleeing = not anchored
-				_flee_target = global_position + (global_position - wave.global_position).normalized() * 90.0
-				play_interaction_feedback("negative", 0.9)
-				_add_stat("scares")
-				_play_voice(note, -6.0)
-			elif distance > gentle_distance:
+			if distance > gentle_distance:
 				play_interaction_feedback("negative", 0.45)
 				_set_emote("?", 1.2)
 			else:
@@ -573,7 +662,7 @@ func _wake() -> void:
 
 
 ## The blob replies with its own note: the player learns what it is listening for.
-func _answer() -> void:
+func _answer(wave: PingWave) -> void:
 	has_answered = true
 	_jolt = 0.6
 	play_interaction_feedback("negative")
@@ -581,12 +670,134 @@ func _answer() -> void:
 	if need == Need.MELODY:
 		_sing_melody()
 		return
-	if _ping_emitter.ping_cooldown_remaining <= 0.0:
-		_ping_emitter.ping_tone_index = note
-		_ping_emitter.ping_color = _display_color()
-		_ping_emitter.chord_tone_indices = PackedInt32Array()
-		_ping_emitter.emit_ping(true, answer_range, 0.4)
-		_play_voice(note, 0.0)
+	_try_blob_ping_response(wave)
+
+
+func _try_blob_ping_response(wave: PingWave) -> bool:
+	if not wave.can_trigger_blob_replies() or _is_strong_gentle_ping(wave):
+		return false
+	var chain_id := wave.get_relay_chain_id()
+	if chain_id <= 0 or wave.get_relay_hop_count() >= PingWave.MAX_RELAY_HOPS:
+		return false
+	var blob_id := get_instance_id()
+	if wave.has_relay_source(blob_id) or _recent_relay_chains.has(chain_id):
+		return false
+	if _emit_note_ping_response(wave):
+		_recent_relay_chains[chain_id] = Time.get_ticks_msec() + RELAY_CHAIN_MEMORY_MSEC
+		return true
+	return false
+
+
+func _prune_expired_relay_chains() -> void:
+	var now := Time.get_ticks_msec()
+	for chain_id in _recent_relay_chains.keys():
+		if int(_recent_relay_chains[chain_id]) <= now:
+			_recent_relay_chains.erase(chain_id)
+
+
+func _emit_note_ping_response(wave: PingWave) -> bool:
+	if _ping_emitter.ping_cooldown_remaining > 0.0:
+		return false
+	_ping_emitter.ping_tone_index = note
+	_ping_emitter.ping_color = _display_color()
+	_ping_emitter.chord_tone_indices = PackedInt32Array()
+	_ping_emitter.chord_colors.clear()
+	var response_range := gentle_reply_range if need == Need.GENTLE else answer_range
+	var relay_source_ids := wave.get_relay_source_ids()
+	var blob_id := get_instance_id()
+	if not relay_source_ids.has(blob_id):
+		relay_source_ids.append(blob_id)
+	_ping_emitter.emit_ping(
+		true,
+		response_range,
+		0.15,
+		wave.get_relay_chain_id(),
+		wave.get_relay_hop_count() + 1,
+		relay_source_ids
+	)
+	return true
+
+
+## A player dash collision creates a physical reaction and consumes one patience hit.
+func react_to_player_dash(direction: Vector2, strength: float = 1.0) -> bool:
+	if dormant:
+		return false
+	_dash_hit_direction = direction.normalized()
+	if _dash_hit_direction == Vector2.ZERO:
+		_dash_hit_direction = Vector2.RIGHT
+	_dash_hit_strength = clampf(strength, 0.0, 1.0)
+	_dash_hit_reaction_remaining = DASH_HIT_REACTION_DURATION
+	_dash_hit_eye_remaining = 0.26
+	_dash_hit_eyes_closed = randf() < 0.5
+	_jolt = maxf(_jolt, 1.0)
+	_hit_flash = 1.0
+	play_interaction_feedback("negative", 0.8)
+	show_emote("?" if randi() % 2 == 0 else "!", 0.9)
+	if need == Need.GENTLE:
+		_start_frightened_flee(_dash_hit_direction)
+	if _patience_recovery_remaining > 0.0:
+		return false
+	_patience_hit_count += 1
+	if _patience_hit_count < _patience_hit_limit:
+		return false
+	_patience_recovery_duration = randf_range(
+		minf(patience_min_recovery, patience_max_recovery),
+		maxf(patience_min_recovery, patience_max_recovery)
+	)
+	_patience_recovery_remaining = _patience_recovery_duration
+	_angry_brow_fade_remaining = 0.0
+	_patience_lunge_remaining = PATIENCE_BREAK_LUNGE_DURATION
+	_patience_lunge_direction = -_dash_hit_direction
+	_patience_lunge_strength = clampf(strength, 0.45, 1.0)
+	_hit_flash = 1.0
+	_jolt = maxf(_jolt, 1.0)
+	return true
+
+
+## Ordinary body contact only startles the easily frightened temperament.
+func react_to_player_contact(direction: Vector2, speed: float) -> void:
+	if dormant or state != State.LOST or need != Need.GENTLE or speed < 1.0:
+		return
+	_start_frightened_flee(direction)
+
+
+func _start_frightened_flee(approach_direction: Vector2) -> void:
+	if anchored or _fleeing or player == null:
+		return
+	# Use positions first: a dash's incoming direction points toward the blob, and
+	# negating it would send the blob back toward the player who just hit it.
+	var away := global_position - player.global_position
+	if away.length_squared() <= 0.001:
+		away = approach_direction.normalized()
+	if away == Vector2.ZERO:
+		away = Vector2.UP
+	else:
+		away = away.normalized()
+	_fleeing = true
+	_flee_target = global_position + away * 120.0
+	_scared = 1.0
+	_hit_flash = 1.0
+	_jolt = maxf(_jolt, 0.8)
+	play_interaction_feedback("negative", 0.7)
+	_play_voice(note, -8.0)
+
+
+func _roll_patience_hit_limit() -> int:
+	var low := clampi(patience_min_dash_hits, 2, 3)
+	var high := clampi(patience_max_dash_hits, low, 3)
+	return randi_range(low, high)
+
+
+func _process_patience(delta: float) -> void:
+	_angry_brow_fade_remaining = maxf(_angry_brow_fade_remaining - delta, 0.0)
+	if _patience_recovery_remaining <= 0.0:
+		return
+	_patience_recovery_remaining = maxf(_patience_recovery_remaining - delta, 0.0)
+	if _patience_recovery_remaining <= 0.0:
+		_angry_brow_fade_remaining = ANGRY_BROW_FADE_DURATION
+		_patience_hit_count = 0
+		_patience_hit_limit = _roll_patience_hit_limit()
+		_patience_recovery_duration = 0.0
 
 
 func free_blob() -> void:
@@ -686,7 +897,10 @@ func _set_freed_silently() -> void:
 func _restore_local_color() -> void:
 	var color_bloom := get_tree().get_first_node_in_group("color_bloom") as ColorBloom
 	if color_bloom != null:
-		color_bloom.restore_blob_area(global_position, note, body_radius, blob_id)
+		var color_return_id := blob_id
+		if color_return_id.is_empty():
+			color_return_id = "runtime_blob_%d" % get_instance_id()
+		color_bloom.restore_blob_area(global_position, note, body_radius, color_return_id)
 
 
 ## Visual/audio "that didn't work out", used for expiring windows and broken melodies.
@@ -827,6 +1041,11 @@ func _draw() -> void:
 		draw_arc(Vector2.ZERO, ring_radius, 0.0, TAU, 48, Color(shown, 0.4 * _call_ring), 2.0, true)
 
 	var shake := Vector2(sin(_time * 38.0) * 4.0 * _jolt, 0.0)
+	if _dash_hit_reaction_remaining > 0.0:
+		var hit_recovery := _dash_hit_reaction_remaining / DASH_HIT_REACTION_DURATION
+		var wobble := sin(_time * 48.0) * hit_recovery * _dash_hit_strength * 8.0
+		shake += _dash_hit_direction * wobble
+		shake += _dash_hit_direction.orthogonal() * sin(_time * 37.0 + 0.8) * hit_recovery * _dash_hit_strength * 4.0
 	if state == State.WAKING:
 		shake.x += sin(_time * 30.0) * 1.2 * clampf(_shy_remaining / shy_silence, 0.0, 1.0)
 	if anchored:
@@ -838,9 +1057,14 @@ func _draw() -> void:
 		draw_circle(Vector2.ZERO, body_radius + 10.0, Color(1, 1, 1, 0.08 + 0.05 * sin(_time * 12.0)))
 	var bob := Vector2(0.0, sin(_time * 3.0) * 2.0) if state == State.FREED else Vector2.ZERO
 	var visual_offset := shake + bob + Vector2(0.0, _droop * 4.0)
+	if _patience_lunge_remaining > 0.0:
+		var lunge_progress := 1.0 - _patience_lunge_remaining / PATIENCE_BREAK_LUNGE_DURATION
+		visual_offset += _patience_lunge_direction * patience_break_lunge_distance * _patience_lunge_strength * sin(PI * lunge_progress)
 	var forward_scale := 1.0
 	var lateral_scale := 1.0
 	var dash_visual_direction := dash_charge_direction if dash_charging else dash_direction
+	var impact_recovery := _dash_hit_reaction_remaining / DASH_HIT_REACTION_DURATION
+	var impact_squash := 0.14 * impact_recovery * _dash_hit_strength
 
 	if dash_visual_enabled and dash_charging:
 		var charge_compression := 0.25 + 0.75 * dash_charge
@@ -859,14 +1083,30 @@ func _draw() -> void:
 		if dash_fully_charged:
 			_draw_dash_ripples(visual_offset)
 			_draw_dash_arrow(visual_offset)
-		draw_set_transform_matrix(_dash_visual_transform(
+		var body_transform := _dash_visual_transform(
 			visual_offset,
 			dash_visual_direction,
 			forward_scale,
 			lateral_scale
-		))
+		)
+		if impact_squash > 0.0:
+			body_transform = body_transform * _dash_visual_transform(
+				Vector2.ZERO,
+				_dash_hit_direction,
+				1.0 - impact_squash,
+				1.0 + impact_squash * 0.7
+			)
+		draw_set_transform_matrix(body_transform)
 	else:
-		draw_set_transform(visual_offset)
+		if impact_squash > 0.0:
+			draw_set_transform_matrix(_dash_visual_transform(
+				visual_offset,
+				_dash_hit_direction,
+				1.0 - impact_squash,
+				1.0 + impact_squash * 0.7
+			))
+		else:
+			draw_set_transform(visual_offset)
 
 	super._draw()
 	draw_set_transform(visual_offset)
@@ -878,7 +1118,7 @@ func _draw() -> void:
 		draw_arc(Vector2.ZERO, body_radius + 8.0, 0.0, TAU, 48, Color(mark_color, 0.3 * group_mark), 5.0, true)
 		if group_window_ratio >= 0.0:
 			# Time-window groups: the ring empties as the shared time runs out.
-			draw_arc(Vector2.ZERO, body_radius + 8.0, -PI * 0.5, -PI * 0.5 + TAU * group_window_ratio, 48, Color(1.0, 0.85, 0.4, 0.95), 3.0, true)
+			draw_arc(Vector2.ZERO, body_radius + 8.0, -PI * 0.5, -PI * 0.5 + TAU * group_window_ratio, 48, Color(shown.lightened(0.35), 0.95), 3.0, true)
 		else:
 			draw_arc(Vector2.ZERO, body_radius + 8.0, 0.0, TAU, 48, mark_color, 2.0, true)
 
@@ -905,6 +1145,22 @@ func _draw() -> void:
 				names.append(EchoNotes.name_for(degree))
 			text = " · ".join(names)
 		_draw_small_text(text, Vector2(0, body_radius + 20.0), _true_color.lightened(0.45) if state == State.FREED or not grey else Color(0.85, 0.86, 0.9))
+	_draw_patience_bar()
+
+
+func _draw_patience_bar() -> void:
+	var ratio := 1.0
+	if _patience_recovery_remaining > 0.0 and _patience_recovery_duration > 0.0:
+		ratio = 1.0 - _patience_recovery_remaining / _patience_recovery_duration
+	else:
+		ratio = 1.0 - float(_patience_hit_count) / float(maxi(_patience_hit_limit, 1))
+	ratio = clampf(ratio, 0.0, 1.0)
+	var bar := Rect2(-15.0, body_radius + 31.0, 30.0, 4.0)
+	draw_rect(bar, Color(0.04, 0.06, 0.08, 0.82))
+	if ratio > 0.0:
+		var patience_color := Color(1.0, 0.34, 0.32).lerp(Color(0.55, 0.92, 0.68), ratio)
+		draw_rect(Rect2(bar.position, Vector2(bar.size.x * ratio, bar.size.y)), patience_color)
+	draw_rect(bar, Color(0.78, 0.84, 0.88, 0.6), false, 1.0)
 
 
 ## Pips (counts) and rings (timers) so the player can always read what is happening.
@@ -947,7 +1203,7 @@ func _draw_interaction_pips(shown: Color) -> void:
 func _draw_progress(shown: Color) -> void:
 	_draw_interaction_pips(shown)
 	if need == Need.STIMULATED and _stim_remaining > 0.0:
-		_draw_meter(_stim_remaining / stim_window, Color(1.0, 0.85, 0.4))
+		_draw_meter(_stim_remaining / stim_window, shown.lightened(0.35))
 		_draw_small_text("%.0f s" % ceilf(_stim_remaining), Vector2(0, -body_radius - 26.0), Color(1, 0.9, 0.6, 0.9))
 	if need == Need.NERVOUS:
 		if _warm:
@@ -986,6 +1242,31 @@ func _draw_face() -> void:
 	var eye_color := Color(0.06, 0.07, 0.09, 0.85)
 	var spacing := body_radius * 0.32
 	var eye_y := -body_radius * 0.12
+	if _dash_hit_eye_remaining > 0.0:
+		for side in [-1.0, 1.0]:
+			var center := Vector2(side * spacing, eye_y)
+			if _dash_hit_eyes_closed:
+				draw_line(center - Vector2(3.8, 0.5), center + Vector2(3.8, 0.5), eye_color, 2.4, true)
+			else:
+				draw_circle(center, 3.6, eye_color)
+				draw_circle(center + Vector2(0.9, -1.0), 1.1, Color(1.0, 1.0, 1.0, 0.85))
+		return
+	if _patience_recovery_remaining > 0.0:
+		var anger := clampf(_patience_recovery_remaining / maxf(_patience_recovery_duration, 0.001), 0.0, 1.0)
+		for side in [-1.0, 1.0]:
+			var center := Vector2(side * spacing, eye_y)
+			draw_circle(center + Vector2(0.0, 2.5), 2.8, eye_color)
+			var brow_outer := center + Vector2(side * 4.2, -3.2 - anger * 2.8)
+			var brow_inner := center + Vector2(-side * 3.8, -3.2 + anger * 1.2)
+			draw_line(brow_outer, brow_inner, eye_color, 2.5, true)
+		return
+	if _angry_brow_fade_remaining > 0.0:
+		var fade := _angry_brow_fade_remaining / ANGRY_BROW_FADE_DURATION
+		for side in [-1.0, 1.0]:
+			var center := Vector2(side * spacing, eye_y)
+			var brow_outer := center + Vector2(side * 4.2, -3.2)
+			var brow_inner := center + Vector2(-side * 3.8, -3.2)
+			draw_line(brow_outer, brow_inner, Color(eye_color, fade), 2.5, true)
 	if state == State.FREED:
 		for side in [-1.0, 1.0]:
 			draw_arc(Vector2(side * spacing, eye_y + 2.0), 3.6, PI * 1.1, PI * 1.9, 8, eye_color, 2.0, true)

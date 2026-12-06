@@ -25,6 +25,38 @@ var level := 0
 var _patches: Dictionary = {}
 ## Helped blobs -> local grading entry, so a progress reset can remove them.
 var _blob_color_returns: Dictionary = {}
+var _blob_return_flowers: Dictionary = {}
+var _blob_return_flower_ages: Dictionary = {}
+var _next_anonymous_return_id := 0
+
+
+class BlobReturnFlowerPatch:
+	extends Node2D
+
+	var flowers: Array = []
+	var reveal_progress := 0.0:
+		set(value):
+			reveal_progress = clampf(value, 0.0, 1.0)
+			queue_redraw()
+
+	func _draw() -> void:
+		for flower in flowers:
+			var delay := float(flower["delay"])
+			var opened := clampf((reveal_progress - delay) / 0.3, 0.0, 1.0)
+			if opened <= 0.0:
+				continue
+			var alpha := smoothstep(0.0, 1.0, opened)
+			var at: Vector2 = flower["position"]
+			var size := float(flower["size"])
+			var petal_color: Color = flower["color"]
+			var stem_color := Color(0.46, 0.68, 0.38, 0.72 * alpha)
+			draw_line(at + Vector2(0.0, size * 0.35), at + Vector2(0.0, size * 1.35), stem_color, 1.2, true)
+			draw_line(at + Vector2(0.0, size * 0.9), at + Vector2(-size * 0.65, size * 0.55), stem_color, 1.0, true)
+			for petal in range(5):
+				var angle := TAU * float(petal) / 5.0
+				var petal_at := at + Vector2.RIGHT.rotated(angle) * size * 0.72
+				draw_circle(petal_at, size * 0.42, Color(petal_color, 0.9 * alpha))
+			draw_circle(at, size * 0.34, Color(0.98, 0.84, 0.42, alpha))
 
 
 func _ready() -> void:
@@ -35,21 +67,48 @@ func _ready() -> void:
 		game.progress_reset.connect(clear_blob_color_returns)
 
 
+func _process(delta: float) -> void:
+	for blob_id in _blob_return_flowers.keys():
+		var flower_patch := _blob_return_flowers[blob_id] as Node2D
+		if not is_instance_valid(flower_patch):
+			_blob_return_flowers.erase(blob_id)
+			_blob_return_flower_ages.erase(blob_id)
+			continue
+		var age := float(_blob_return_flower_ages.get(blob_id, 0.0))
+		if age >= ColorGrading.LOCAL_COLOR_RETURN_DURATION:
+			continue
+		age = minf(age + delta, ColorGrading.LOCAL_COLOR_RETURN_DURATION)
+		_blob_return_flower_ages[blob_id] = age
+		flower_patch.set("reveal_progress", age / ColorGrading.LOCAL_COLOR_RETURN_DURATION)
+
+
 func restore_blob_area(at: Vector2, note: int, body_radius: float, blob_id: String = "") -> void:
 	var grading := get_tree().get_first_node_in_group("color_grading") as ColorGrading
 	if grading == null:
 		return
-	if not blob_id.is_empty():
-		clear_blob_color_return(blob_id)
+	var return_key := blob_id
+	if return_key.is_empty():
+		_next_anonymous_return_id += 1
+		return_key = "anonymous_blob_%d" % _next_anonymous_return_id
+	clear_blob_color_return(return_key)
+	var radius := maxf(blob_color_return_radius, body_radius * 5.4)
+	var color := EchoNotes.color_for(posmod(note, 7))
 	var return_id := grading.add_local_color_return(
-		blob_id,
+		return_key,
 		at,
-		EchoNotes.color_for(posmod(note, 7)),
-		maxf(blob_color_return_radius, body_radius * 5.4),
+		color,
+		radius,
 		blob_color_return_strength
 	)
-	if not blob_id.is_empty():
-		_blob_color_returns[blob_id] = return_id
+	_blob_color_returns[return_key] = return_id
+	var flowers := BlobReturnFlowerPatch.new()
+	flowers.name = "BlobReturnFlowers"
+	flowers.position = at
+	flowers.flowers = _make_blob_return_flowers(note, body_radius, radius, return_key)
+	flowers.reveal_progress = 0.0
+	add_child(flowers)
+	_blob_return_flowers[return_key] = flowers
+	_blob_return_flower_ages[return_key] = 0.0
 
 
 func clear_blob_color_return(blob_id: String) -> void:
@@ -57,13 +116,42 @@ func clear_blob_color_return(blob_id: String) -> void:
 	if grading != null:
 		grading.remove_local_color_return(str(_blob_color_returns.get(blob_id, blob_id)))
 	_blob_color_returns.erase(blob_id)
+	var flowers := _blob_return_flowers.get(blob_id) as Node2D
+	if is_instance_valid(flowers):
+		flowers.queue_free()
+	_blob_return_flowers.erase(blob_id)
+	_blob_return_flower_ages.erase(blob_id)
 
 
 func clear_blob_color_returns() -> void:
 	var grading := get_tree().get_first_node_in_group("color_grading") as ColorGrading
 	if grading != null:
 		grading.clear_local_color_returns()
+	for flowers in _blob_return_flowers.values():
+		if is_instance_valid(flowers):
+			(flowers as Node2D).queue_free()
 	_blob_color_returns.clear()
+	_blob_return_flowers.clear()
+	_blob_return_flower_ages.clear()
+
+
+func _make_blob_return_flowers(note: int, body_radius: float, radius: float, return_key: String) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(return_key) + note * 7919
+	var flower_data: Array = []
+	var flower_count := rng.randi_range(6, 9)
+	for index in range(flower_count):
+		var angle := rng.randf_range(0.0, TAU)
+		var distance := sqrt(rng.randf_range(0.12, 0.9)) * radius * 0.88
+		if distance < body_radius * 2.2:
+			distance = lerpf(body_radius * 2.2, radius * 0.88, float(index + 1) / float(flower_count))
+		flower_data.append({
+			"position": Vector2.RIGHT.rotated(angle) * distance,
+			"size": rng.randf_range(3.2, 5.0),
+			"color": EchoNotes.color_for(rng.randi_range(0, 6)),
+			"delay": rng.randf_range(0.0, 0.65),
+		})
+	return flower_data
 
 
 func build(geometry: WorldGeometry) -> void:

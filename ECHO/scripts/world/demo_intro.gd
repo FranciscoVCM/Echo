@@ -35,7 +35,7 @@ func _ready() -> void:
 	add_child(_start_screen)
 
 	_controls_hint = Label.new()
-	_controls_hint.text = "PRESS E TO AWAKEN"
+	_controls_hint.text = "PRESS %s TO AWAKEN" % get_node("/root/Game").key_label("echo_ping")
 	_controls_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_controls_hint.set_anchors_preset(Control.PRESET_CENTER)
 	_controls_hint.position = Vector2(-150, 45)

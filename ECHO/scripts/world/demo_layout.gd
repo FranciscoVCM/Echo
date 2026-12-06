@@ -5,11 +5,13 @@ extends RefCounted
 ## Vassal B's hall lies south of the dark caves.
 const VASSAL_B_CENTER := Vector2(-1420.0, 2850.0)
 
+const CAMPAIGN_OFFSET := Vector2(0.0, 2300.0)
+
 static func regions() -> Array:
 	return [main_areas(), spawn()]
 
-static func main_areas() -> Dictionary:
-	return {
+static func main_areas(include_boss: bool = true) -> Dictionary:
+	var region := {
 		"name": "demo",
 		"floor_color": Color(0.29, 0.34, 0.37),
 		"dark_zones": [
@@ -29,8 +31,6 @@ static func main_areas() -> Dictionary:
 			[Vector2(1250.0, 1080.0), 760.0, 530.0, 0.14, 3108],
 			# West nook: the blob that only lets you near if you come slowly (Shift).
 			[Vector2(-1520.0, 0.0), 310.0, 250.0, 0.13, 3161],
-			# Vassal B's hall, south of the dark caves (reached through them).
-			[VASSAL_B_CENTER, 860.0, 600.0, 0.10, 3160],
 		],
 		"corridors": [
 			[[Vector2(-660.0, -500.0), Vector2(-810.0, -600.0)], 190.0],
@@ -44,7 +44,6 @@ static func main_areas() -> Dictionary:
 			[[Vector2(1250.0, 480.0), Vector2(1250.0, 700.0)], 200.0],
 			[[Vector2(670.0, 450.0), Vector2(900.0, 730.0)], 190.0],
 			[[Vector2(-860.0, 20.0), Vector2(-1050.0, -10.0), Vector2(-1250.0, 10.0)], 170.0],
-			[[Vector2(-1360.0, 1880.0), Vector2(-1420.0, 2010.0), Vector2(-1390.0, 2160.0), Vector2(-1400.0, 2260.0)], 180.0],
 
 		],
 		"rocks": [
@@ -67,11 +66,6 @@ static func main_areas() -> Dictionary:
 			[Vector2(-1790.0, 1400.0), 42.0, 3138],
 
 			[Vector2(150.0, 500.0), 42.0, 3140],
-			# Hall of vassal B: a few boulders near the walls, the middle stays open.
-			[VASSAL_B_CENTER + Vector2(-620.0, -150.0), 70.0, 3162],
-			[VASSAL_B_CENTER + Vector2(560.0, 260.0), 84.0, 3163],
-			[VASSAL_B_CENTER + Vector2(380.0, -380.0), 56.0, 3164],
-			[VASSAL_B_CENTER + Vector2(-450.0, 380.0), 60.0, 3165],
 			[Vector2(-1640.0, -110.0), 40.0, 3166],
 		],
 		"ridges": [
@@ -97,6 +91,45 @@ static func main_areas() -> Dictionary:
 			"vassal_b": VASSAL_B_CENTER,
 		},
 	}
+
+
+	if include_boss:
+		region["rooms"].append([VASSAL_B_CENTER, 860.0, 600.0, 0.10, 3160])
+		region["corridors"].append([[Vector2(-1360.0, 1880.0), Vector2(-1420.0, 2010.0), Vector2(-1390.0, 2160.0), Vector2(-1400.0, 2260.0)], 180.0])
+		region["rocks"].append([VASSAL_B_CENTER + Vector2(-620.0, -150.0), 70.0, 3162])
+		region["rocks"].append([VASSAL_B_CENTER + Vector2(560.0, 260.0), 84.0, 3163])
+		region["rocks"].append([VASSAL_B_CENTER + Vector2(380.0, -380.0), 56.0, 3164])
+		region["rocks"].append([VASSAL_B_CENTER + Vector2(-450.0, 380.0), 60.0, 3165])
+	return region
+
+
+static func campaign_clearing() -> Dictionary:
+	var region := main_areas(false)
+	var entrance := spawn()
+	region["name"] = "clearing"
+	region["title"] = "The Clearing"
+	region["sites"] = []
+	region["flora"] = [Color(0.5, 0.85, 0.55), Color(0.85, 0.9, 0.5), Color(0.55, 0.8, 0.9)]
+	region["rooms"].append_array(entrance["rooms"])
+	region["corridors"].append_array(entrance["corridors"])
+	for key in ["rooms", "rocks", "pools", "currents"]:
+		for item in region[key]:
+			item[0] += CAMPAIGN_OFFSET
+	for key in ["corridors", "ridges"]:
+		for line in region[key]:
+			for index in range(line[0].size()):
+				line[0][index] += CAMPAIGN_OFFSET
+	for zone_index in range(region["dark_zones"].size()):
+		var zone: PackedVector2Array = region["dark_zones"][zone_index]
+		for point_index in range(zone.size()):
+			zone[point_index] += CAMPAIGN_OFFSET
+		region["dark_zones"][zone_index] = zone
+	for key in region["markers"]:
+		region["markers"][key] += CAMPAIGN_OFFSET
+	region["markers"].erase("vassal_b")
+	region["markers"]["gate"] = Vector2(0.0, 920.0)
+	region["corridors"].append([[Vector2(0.0, 1260.0), Vector2(0.0, 600.0)], 190.0])
+	return region
 
 
 static func spawn() ->Dictionary:

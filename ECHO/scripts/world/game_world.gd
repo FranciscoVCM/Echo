@@ -1,6 +1,6 @@
 class_name GameWorld
 extends Node2D
-## The whole Echo world: Clareira (tutorial with K) -> Nascente (hub) -> three sense areas
+## The Clearing leads to the Spring and its three sense areas
 ## (any order) -> vassals C/M/Y -> K's final challenge -> ending.
 
 const PLAYER_SCENE: PackedScene = preload("res://scenes/player.tscn")
@@ -29,6 +29,9 @@ var bloom: ColorBloom
 var hud: EchoHud
 var dialogue: DialogueBox
 var k_body: VassalBody
+var campaign_vassal_b: VassalB
+var _spring_overview_running := false
+var _near_k := false
 var vassals: Dictionary = {}
 var current_region := ""
 
@@ -36,37 +39,15 @@ var _game: Node
 var _creatures: Node2D
 var _area_blobs: Dictionary = {"clearing": [], "vista": [], "som": [], "tato": []}
 var _clearing_gate: MembraneGate
-var _sanctum_gate: MembraneGate
 var _chord_mode := false
 var _debug_chords_enabled := false
-var _final_stage := -1
 var _final_fragments: Array[EchoBlob] = []
-var _final_trio: EchoBlobGroup
 const DARK_PING_VISION_BONUS := 13.0
 var _pause_menu: CanvasLayer
 var _suspending := false
 var _demo_reset_confirmation: ConfirmationDialog
-var companion: KCompanion
 var currents: Array[CurrentZone] = []
 var _intro_running := false
-var _challenge_time := 0.0
-const VASSAL_HINTS := {
-	"C": [
-		"Vai até cada pedra e chama-a de perto: cada uma toca a sua nota. Qual delas soa como a primeira nota da canção?",
-		"Toca as pedras pela ordem da canção, uma de cada vez. Se te perderes, chama a vassala e ela canta outra vez.",
-	],
-	"Y": [
-		"As faíscas estão escondidas aqui no escuro. Só um ping as revela.",
-		"Quando as três faíscas voltarem, chama-a pela cor dela: o amarelo.",
-	],
-	"M": [
-		"Ela assusta-se se chegares depressa, ou se gritares. Mantém %s para andar devagar.",
-		"Fica junto dela, quieta, até os espinhos baixarem. Depois, um ping curto e de perto.",
-	],
-}
-## [pattern, center, area] of the hand-made advanced challenges (for K's first-sight nudges).
-var _set_piece_spots: Array = []
-var _finale_gates: Array[MembraneGate] = []
 ## DEBUG: shows a given bloom level regardless of how many blobs were helped (-1 = real).
 var _bloom_override := -1
 ## While the ending plays (explosion + K's words), no other dialogue may cut in.
@@ -157,12 +138,7 @@ func _ready() -> void:
 
 		_pause_menu = PAUSE_SCRIPT.new()
 		add_child(_pause_menu)
-		var playtest_logger := get_node_or_null("/root/PlaytestLogger")
-		if playtest_logger != null:
-			var status_signal: Signal = playtest_logger.get("session_status")
-			if not status_signal.is_connected(_on_playtest_session_status):
-				status_signal.connect(_on_playtest_session_status)
-			playtest_logger.call("start_session")
+		_start_playtest_logging()
 		emitter.ping_tone_changed.connect(func(_index: int, _name: String, _frequency: float) -> void: _apply_tone())
 		_apply_tone()
 		var demo_content: Node = DEMO_CONTENT_SCRIPT.new()
@@ -178,25 +154,21 @@ func _ready() -> void:
 		return
 	dialogue = DialogueBox.new()
 	add_child(dialogue)
-	dialogue.finished.connect(_on_dialogue_finished)
 	_pause_menu = PAUSE_SCRIPT.new()
 	add_child(_pause_menu)
-	var debug_panel: CanvasLayer = DEBUG_SCRIPT.new()
-	debug_panel.set("world", self)
-	add_child(debug_panel)
+	if _game.test_mode:
+		var debug_panel: CanvasLayer = DEBUG_SCRIPT.new()
+		debug_panel.set("world", self)
+		add_child(debug_panel)
 
+	EchoBlob.hush = false
+	_start_playtest_logging()
 	_spawn_clearing()
+	fov.set_world_segments(geometry.segments, geometry.get_vision_rock_polygons(), geometry.outer_loops)
 	for area in _game.AREAS:
 		for spec in SetPieces.for_area(area):
-			var center := Vector2.ZERO
 			for blob in EncounterSpawner.spawn(spec, _creatures, geometry):
 				_register_blob(blob, area)
-				center += blob.position
-			center /= maxf(spec["blobs"].size(), 1)
-			var pattern: String = spec.get("pattern", "")
-			if str(spec["id"]).ends_with("current"):
-				pattern = "current"
-			_set_piece_spots.append([pattern, center, area])
 	for area in _game.AREAS:
 		var saved: Array = _game.progress["area_specs"].get(area, [])
 		if not saved.is_empty():
@@ -206,25 +178,38 @@ func _ready() -> void:
 	_spawn_gates()
 	if _game.is_vassal_freed("K"):
 		bloom.set_level(bloom_level())
+	if not _game.progress["clearing_done"] and _area_complete("clearing"):
+		_finish_clearing()
 	_update_grading(false)
-	companion = KCompanion.new(self)
-	add_child(companion)
 	_game.chord_unlocked.connect(_on_chord_unlocked)
 	emitter.ping_tone_changed.connect(func(_i: int, _n: String, _f: float) -> void: _apply_tone())
 	emitter.ping_emitted.connect(_on_player_ping)
 	_apply_tone()
 	_refresh_area_ease()
-	if not _game.progress["clearing_done"] and not _game.dialogue_seen("intro"):
-		# No pinging until the opening speech is over (so nothing is solved before it's taught).
+	if not _game.progress["clearing_done"] and not _game.progress.get("clearing_awakened", false):
+		var intro := DemoIntro.new()
+		intro.setup(player, emitter)
+		intro.awakening_finished.connect(_finish_campaign_intro)
+		player.controls_enabled = false
 		emitter.input_enabled = false
 		_intro_running = true
-		_say_once("intro", [
-			"...Olá, pequena. Consegues ouvir-me?",
-			"Este mundo perdeu a cor. E as blobs perderam-se umas das outras.",
-			"Mexe-te com %s %s %s %s. Para chamar, mantém %s e larga: é o teu ping." % [_key("echo_up"), _key("echo_left"), _key("echo_down"), _key("echo_right"), _key("echo_ping")],
-		])
-	elif _game.progress["clearing_done"]:
-		hud.show_message(_region_title(geometry.region_at(player.global_position)), 3.0)
+		add_child(intro)
+
+
+func _finish_campaign_intro() -> void:
+	_intro_running = false
+	_game.progress["clearing_awakened"] = true
+	_game.save_game()
+	hud.show_message("Hold %s and release to send a Ping." % _key("echo_ping"), 4.0)
+
+
+func _start_playtest_logging() -> void:
+	var logger := get_node_or_null("/root/PlaytestLogger")
+	if logger == null:
+		return
+	if not logger.session_status.is_connected(_on_playtest_session_status):
+		logger.session_status.connect(_on_playtest_session_status)
+	logger.start_session()
 
 
 ## Demo only: back to the title screen without losing anything. The world is taken out of
@@ -262,7 +247,7 @@ func discard_suspended() -> void:
 
 
 func _exit_tree() -> void:
-	if not demo_mode or _suspending:
+	if _suspending:
 		return
 	var playtest_logger := get_node_or_null("/root/PlaytestLogger")
 	if playtest_logger != null:
@@ -398,7 +383,7 @@ func _spawn_player() -> void:
 
 
 func spawn_blob(data: Dictionary, area: String) -> EchoBlob:
-	var blob := EncounterSpawner.make_blob(data, area)
+	var blob := EncounterSpawner.make_blob(data, area, 0)
 	_creatures.add_child(blob)
 	return blob
 
@@ -432,53 +417,28 @@ func area_total(area: String) -> int:
 
 
 ## Creatures that must be helped before the guardian wakes (not all of them).
-func area_needed(area: String) -> int:
-	return ceili(area_total(area) * _game.AREA_WAKE_RATIO)
-
-
-func area_ready(area: String) -> bool:
-	if _game.progress["area_specs"].get(area, []).is_empty():
-		return false
-	return area_freed(area) >= area_needed(area)
-
-
-func region_title(region: String) -> String:
-	return _region_title(region)
-
-
-func say_once(key: String, lines: Array, speaker: String = "K") -> void:
-	_say_once(key, lines, speaker)
+func area_needed(_area: String) -> int:
+	return 0
 
 
 func _spawn_clearing() -> void:
-	var m: Dictionary = geometry.region_data("clearing")["markers"]
-	var specs := [
-		{"id": "clearing:fa", "area": "clearing", "blobs": [{"id": "clearing:fa", "pos": _p(m["fa"]), "note": 3, "need": "NOTE"}]},
-		{"id": "clearing:mi", "area": "clearing", "blobs": [{"id": "clearing:mi", "pos": _p(m["mi"]), "note": 2, "need": "NOTE"}]},
-		{"id": "clearing:shy", "area": "clearing", "blobs": [{"id": "clearing:shy", "pos": _p(m["shy"]), "note": 0, "need": "SHY", "shy_silence": 5.0}]},
-		{"id": "clearing:pair", "area": "clearing", "group": "same_wave", "blobs": [
-			{"id": "clearing:pair_a", "pos": _p(m["pair_a"]), "note": 4, "need": "NOTE"},
-			{"id": "clearing:pair_b", "pos": _p(m["pair_b"]), "note": 4, "need": "NOTE"},
-		]},
-		{"id": "clearing:stim", "area": "clearing", "blobs": [{"id": "clearing:stim", "pos": _p(m["stim"]), "note": 1, "need": "STIMULATED", "hits": 3, "stim_window": 9.0}]},
-		{"id": "clearing:hidden", "area": "clearing", "blobs": [{"id": "clearing:hidden", "pos": _p(m["hidden"]), "note": 5, "need": "NOTE", "hidden": true}]},
-	]
-	for spec in specs:
-		for blob in EncounterSpawner.spawn(spec, _creatures, geometry):
-			_register_blob(blob, "clearing")
-
-
-func _p(point: Vector2) -> Array:
-	return [point.x, point.y]
+	var content := DemoContent.new()
+	content.name = "ClearingContent"
+	content.campaign = true
+	content.campaign_seed = int(_game.progress["seed"])
+	content.position = DemoLayout.CAMPAIGN_OFFSET
+	content.creatures = _creatures
+	content.geometry = geometry
+	content.player = player
+	content.currents = currents
+	add_child(content)
+	content.build()
+	for blob in content.spawned_blobs:
+		_register_blob(blob, "clearing")
 
 
 func _spawn_area(area: String, specs: Array) -> void:
 	for spec in specs:
-		if spec.get("group", "") in ["cluster", "same_wave", "window"]:
-			var center := Vector2.ZERO
-			for data in spec["blobs"]:
-				center += Vector2(data["pos"][0], data["pos"][1])
-			_set_piece_spots.append([spec["group"], center / spec["blobs"].size(), area])
 		for blob in EncounterSpawner.spawn(spec, _creatures, geometry):
 			_register_blob(blob, area)
 	fov.set_world_segments(geometry.segments, geometry.get_vision_rock_polygons(), geometry.outer_loops)
@@ -486,15 +446,18 @@ func _spawn_area(area: String, specs: Array) -> void:
 
 
 func generate_area(area: String) -> void:
-	if not _game.progress["area_specs"].get(area, []).is_empty():
+	var saved: Array = _game.progress["area_specs"].get(area, [])
+	var sites: Array = geometry.region_data(area)["sites"]
+	if saved.size() >= sites.size():
 		return
 	var generator := EncounterGenerator.new(geometry, int(_game.progress["seed"]) + hash(area))
 	# Balance notes against what already exists, and let owned chords influence clusters.
 	for blob in _all_blobs():
 		generator.note_usage[EchoNotes.pitch_class(blob.note)] += 1
 	generator.owned_chords = _game.unlocked_chords()
-	var specs := generator.generate_area(area, geometry.region_data(area)["sites"])
-	_game.progress["area_specs"][area] = specs
+	var specs := generator.generate_area(area, sites, saved.size())
+	saved.append_array(specs)
+	_game.progress["area_specs"][area] = saved
 	_game.save_game()
 	_spawn_area(area, specs)
 
@@ -516,6 +479,18 @@ func _spawn_vassals() -> void:
 	for area in _game.AREAS:
 		var letter: String = _game.AREA_VASSAL[area]
 		var markers: Dictionary = geometry.region_data(area)["markers"]
+		if letter == "C":
+			campaign_vassal_b = VassalB.new()
+			campaign_vassal_b.name = "VassalB"
+			campaign_vassal_b.position = markers["vassal"]
+			campaign_vassal_b.emitter = emitter
+			campaign_vassal_b.player = player
+			_creatures.add_child(campaign_vassal_b)
+			vassals[letter] = campaign_vassal_b.body
+			if _game.is_vassal_freed(letter):
+				campaign_vassal_b.restore_freed()
+			campaign_vassal_b.freed.connect(func(_boss: VassalB) -> void: on_vassal_completed("C"))
+			continue
 		var body = Vassals.create(letter, self)
 		body.name = "Vassal" + letter
 		body.position = markers["vassal"]
@@ -525,9 +500,6 @@ func _spawn_vassals() -> void:
 					body.anchors.append(markers["y_anchor_%d" % index])
 				for index in range(3):
 					body.spark_positions.append(markers["spark_%d" % index])
-			"C":
-				for index in range(3):
-					body.stone_positions.append(markers["stone_%d" % index])
 			"M":
 				for index in range(3):
 					body.anchors.append(markers["m_anchor_%d" % index])
@@ -537,7 +509,7 @@ func _spawn_vassals() -> void:
 			body.awake = true
 			body.completed = true
 			body.glow = 1.0
-		elif area_ready(area):
+		else:
 			body.call_deferred("wake")
 
 
@@ -545,29 +517,17 @@ func _spawn_k() -> void:
 	k_body = VassalBody.new()
 	k_body.name = "K"
 	k_body.letter = "K"
+	k_body.position = K_REST
 	k_body.base_color = Color(0.1, 0.1, 0.12)
-	k_body.radius = 34.0
+	k_body.radius = 58.0
 	k_body.grey_until_freed = false
 	k_body.always_visible = true
-	k_body.glow = 0.3
-	k_body.collision_layer = 0
-	# K is never seen until it reveals itself during the finale.
-	k_body.visible = _game.is_vassal_freed("K")
-	if _game.is_vassal_freed("K"):
-		k_body.position = K_REST
-		k_body.radius = 80.0
-		k_body.completed = true
-		k_body.awake = true
-		k_body.glow = 1.0
-		k_body.base_color = Color(0.05, 0.05, 0.07)
-	elif _game.progress["clearing_done"]:
-		k_body.position = Vector2(140, 140) if _game.cmy_freed_count() < 3 else Vector2(0, 0)
-	else:
-		k_body.position = geometry.region_data("clearing")["markers"]["k_start"]
+	k_body.awake = true
+	k_body.completed = _game.is_vassal_freed("K")
+	k_body.glow = 1.0 if k_body.completed else 0.3
 	_creatures.add_child(k_body)
 	k_body.collision_layer = 0
 	k_body.remove_from_group("ping_blobs")
-	k_body.mode_completed.connect(_on_k_mode_completed)
 
 
 func _spawn_gates() -> void:
@@ -576,12 +536,6 @@ func _spawn_gates() -> void:
 		_clearing_gate.size = Vector2(300, 44)
 		_clearing_gate.position = geometry.region_data("clearing")["markers"]["gate"]
 		add_child(_clearing_gate)
-	if _game.cmy_freed_count() < 3:
-		_sanctum_gate = MembraneGate.new()
-		_sanctum_gate.size = Vector2(300, 56)
-		_sanctum_gate.color = Color(0.35, 0.35, 0.4)
-		_sanctum_gate.position = geometry.region_data("hub")["markers"]["sanctum_gate"]
-		add_child(_sanctum_gate)
 
 
 # --- Frame update -----------------------------------------------------------------------
@@ -595,11 +549,9 @@ func _process(delta: float) -> void:
 		_enter_region(region)
 	_update_exterior_darkness(delta)
 	_update_theme(delta)
-	_update_final(delta)
 	_update_status()
-	_update_k_pointer()
-	_update_proximity_comments()
-	_update_vassal_hints(delta)
+	_update_k_interaction()
+	EchoBlob.hush = in_themed_challenge()
 
 
 func _enter_region(region: String) -> void:
@@ -608,28 +560,43 @@ func _enter_region(region: String) -> void:
 	if region in _game.AREAS:
 		generate_area(region)
 		_game.note_area_entered(region)
-		match region:
-			"vista":
-				_say_once("vista_intro", [
-					"As Grutas da Vista. Aqui quase nada se vê.",
-					"O teu ping é os teus olhos. E cada blob que ajudares aqui vai deixar-te ver mais longe.",
-				])
-			"som":
-				_say_once("som_intro", [
-					"O Vale dos Ecos. Aqui as blobs perderam a cor... mas não a voz.",
-					"Ouve bem o que cantam. Compara com as tuas notas antes de responder.",
-				])
-			"tato":
-				_say_once("tato_intro", [
-					"O Bosque do Toque. Aqui sente-se mais do que se ouve.",
-					"Algumas assustam-se com pressa e com barulho. Há quem só precise que fiques perto.",
-				])
-	elif region == "hub" and _game.progress["clearing_done"]:
-		_say_once("hub_first", [
-			"Esta é a Nascente. Daqui saem três caminhos: o Vale a oeste, o Bosque a norte, as Grutas a este.",
-			"Em cada lugar há muitas blobs perdidas... e um vassalo adormecido.",
-			"Vai pela ordem que quiseres. Entra e sai quando quiseres.",
-		])
+	elif region == "hub" and _game.progress["clearing_done"] and not _game.progress.get("spring_seen", false):
+		_show_spring_overview()
+
+
+func _show_spring_overview() -> void:
+	_game.progress["spring_seen"] = true
+	_game.save_game()
+	_spring_overview_running = true
+	player.controls_enabled = false
+	emitter.input_enabled = false
+	var player_camera := player.get_node("Camera2D") as Camera2D
+	var overview := Camera2D.new()
+	overview.process_callback = Camera2D.CAMERA2D_PROCESS_PHYSICS
+	add_child(overview)
+	overview.global_position = player_camera.get_screen_center_position()
+	overview.zoom = player_camera.zoom
+	overview.make_current()
+	var bounds := Rect2(overview.global_position, Vector2.ZERO)
+	for loop in geometry.outer_loops:
+		for point in loop:
+			bounds = bounds.expand(point)
+	var viewport_size := get_viewport_rect().size
+	var scale_to_fit := minf(viewport_size.x / bounds.size.x, viewport_size.y / bounds.size.y) * 0.88
+	var shot := create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
+	shot.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	shot.tween_property(overview, "zoom", Vector2.ONE * scale_to_fit, 2.0)
+	shot.parallel().tween_property(overview, "global_position", bounds.get_center(), 2.0)
+	shot.tween_interval(1.15)
+	shot.tween_property(overview, "zoom", player_camera.zoom, 1.5)
+	shot.parallel().tween_property(overview, "global_position", player.global_position, 1.5)
+	await shot.finished
+	player_camera.make_current()
+	overview.queue_free()
+	_spring_overview_running = false
+	player.controls_enabled = true
+	emitter.input_enabled = true
+	hud.show_message("The Spring", 2.5)
 
 
 func _region_title(region: String) -> String:
@@ -717,9 +684,11 @@ func _update_theme(delta: float) -> void:
 		"som", "tato":
 			vision = 397.0
 			opacity = 0.7
-	if _final_stage == 1:
-		vision = 176.0
-		opacity = 0.96
+	if current_region == "clearing" and is_in_dark_zone(player.global_position):
+		vision = 143.0
+		opacity = 0.97
+	if _spring_overview_running:
+		opacity = 0.40
 	if _game.is_vassal_freed("K"):
 		vision = 605.0 + _vision_boost
 		opacity = 0.35 - _vision_boost / 3000.0
@@ -776,11 +745,11 @@ func _update_status() -> void:
 	if _game.cmy_freed_count() > 0:
 		var cmy: Array[String] = []
 		var letters := ["C", "M", "Y"]
-		if _final_stage >= 2 or _game.is_vassal_freed("K"):
+		if _game.is_vassal_freed("K"):
 			letters.append("K")
 		for letter in letters:
 			cmy.append(letter if _game.is_vassal_freed(letter) else "·")
-		lines.append("Cores: " + " ".join(cmy))
+		lines.append("Colours: " + " ".join(cmy))
 	if _game.test_mode:
 		lines.append("[TEST] B debug panel")
 	hud.set_status("\n".join(lines))
@@ -821,12 +790,10 @@ func _toggle_chord() -> void:
 
 func _on_chord_unlocked(pc: int) -> void:
 	var extras := EchoNotes.triad_extras(pc)
-	hud.show_message("New chord: %s (%s · %s · %s)\nSelect %s and hold %s." % [
+	hud.show_message("New chord: %s (%s · %s · %s)\nSelect %s and press %s." % [
 		EchoNotes.chord_name_for(pc), EchoNotes.name_for(pc), EchoNotes.name_for(extras[0]),
 		EchoNotes.name_for(extras[1]), EchoNotes.name_for(pc), _key("echo_chord")], 6.0)
-	if _final_stage < 0:
-		companion.on_chord_unlocked(pc)
-	hud.set_tone(emitter.ping_tone_index, emitter.chord_tone_indices)
+	_apply_tone()
 
 
 func _on_player_ping(_origin: Vector2, is_echo: bool, _charge: float, _tone: int, _frequency: float) -> void:
@@ -835,11 +802,6 @@ func _on_player_ping(_origin: Vector2, is_echo: bool, _charge: float, _tone: int
 	_game.add_stat("pings")
 	if not emitter.chord_tone_indices.is_empty():
 		_game.add_stat("chord_pings")
-	if not _game.progress["clearing_done"]:
-		_say_once("first_ping", [
-			"Isso. O ping viaja, bate nas paredes... e tudo o que toca responde.",
-			"Escolhe a nota com 1 a 8, ou com a roda do rato. Cada nota tem uma cor." ,
-		])
 
 
 func _input(event: InputEvent) -> void:
@@ -859,17 +821,13 @@ func _input(event: InputEvent) -> void:
 func _on_blob_freed(blob: EchoBlob) -> void:
 	_refresh_area_ease()
 	var area := blob.area
-	companion.on_blob_freed(blob)
-	if area == "clearing":
-		if _area_complete("clearing") and not _game.progress["clearing_done"]:
-			_finish_clearing()
+	if area == "clearing" and _area_complete("clearing") and not _game.progress["clearing_done"]:
+		_finish_clearing()
 	elif area in _game.AREAS:
-		if area_ready(area):
-			var vassal: VassalBody = vassals[_game.AREA_VASSAL[area]]
-			if not vassal.awake:
-				# Silently: nobody announces it. The player finds it awake (it looks different).
-				vassal.wake()
 		_check_area_full(area)
+	if is_instance_valid(_ambient_particles):
+		var totals := blob_totals()
+		_ambient_particles.call("set_progress", float(totals.x) / maxf(totals.y, 1.0))
 	if _game.is_vassal_freed("K"):
 		_raise_bloom(blob.global_position)
 
@@ -879,37 +837,21 @@ func _finish_clearing() -> void:
 	_game.save_game()
 	if _clearing_gate != null:
 		_clearing_gate.open()
-	_say_once("clearing_done", [
-		"A clareira respira outra vez.",
-		"Mais à frente há três lugares onde muitas blobs se perderam. Segue o caminho para norte.",
-	])
-	k_body.glide_to(Vector2(140, 140), 6.0)
+	hud.show_message("The path north to the Spring is open.", 6.0)
 
 
 func on_vassal_completed(letter: String) -> void:
 	_game.free_vassal(letter)
 	_update_grading(true)
 	var vassal: VassalBody = vassals[letter]
-	EchoMarker.spawn(vassal.global_position, VASSAL_COLORS[letter], 90.0, get_tree(), true)
-	companion.on_vassal_completed(letter)
-	var color_name: String = {"C": "o ciano", "M": "o magenta", "Y": "o amarelo"}[letter]
-	hud.show_message("The world is brighter: %s has returned." % color_name, 6.0)
-	match letter:
-		"Y":
-			say([["Y", "Obrigada por me encontrares... sem me obrigares a ser vista."]], "Y")
-		"C":
-			say([["C", "A minha voz... ouviste-a antes de mim."]], "C")
-		"M":
-			say([["M", "Esperaste por mim. Ninguém tinha esperado."]], "M")
+	if letter != "C":
+		EchoMarker.spawn(vassal.global_position, VASSAL_COLORS[letter], 90.0, get_tree(), true)
+	var color_name: String = {"C": "Cyan", "M": "Magenta", "Y": "Yellow"}[letter]
 	_check_area_full(_area_of(letter))
-	if _game.cmy_freed_count() >= 3:
-		k_body.glide_to(Vector2(0, 0), 4.0)
-		if _sanctum_gate != null:
-			_sanctum_gate.open()
-		say([
-			["K", "Três cores voltaram. Falta uma... a mais escura."],
-			["K", "Vem ao centro da Nascente. Estou à tua espera."],
-		])
+	var message := "%s has returned to the world." % color_name
+	if _game.cmy_freed_count() >= 3 and not _game.is_vassal_freed("K"):
+		message += "\nK is waiting at the Spring."
+	hud.show_message(message, 6.0)
 
 
 ## An area is "full" when every blob in it AND its vassal were helped: its ink gets stronger.
@@ -920,14 +862,11 @@ func area_full(area: String) -> bool:
 func _check_area_full(area: String) -> void:
 	if not area in _game.AREAS or not area_full(area) or _game.dialogue_seen("full_" + area):
 		return
-	var color_name: String = {"vista": "O amarelo", "som": "O ciano", "tato": "O magenta"}[area]
+	_game.mark_dialogue("full_" + area)
+	_game.save_game()
 	_update_grading(true)
 	EchoMarker.spawn(player.global_position, VASSAL_COLORS[_game.AREA_VASSAL[area]], 120.0, get_tree(), true)
 	hud.show_message("%s: all blobs helped." % _region_title(area), 5.0)
-	_say_once("full_" + area, [
-		"Ajudaste todas as blobs de %s. Não ficou ninguém perdido aqui." % _region_title(area),
-		"%s voltou a este lugar por inteiro. Repara como está mais forte." % color_name,
-	])
 
 
 func _area_full_vector() -> Vector3:
@@ -1012,15 +951,6 @@ func _raise_bloom(at: Vector2) -> void:
 		return
 	_play_color_animation(level, at)
 	hud.show_message("The world has more colour.", 4.0)
-	var lines := {
-		2: "Sentes? Cada blob que ouves deixa o mundo mais vivo.",
-		3: "Já quase todas cantam contigo. Nunca vi tantas cores juntas.",
-		4: "Todas. Não ficou ninguém para trás. Agora sim, o mundo inteiro tem cor.",
-	}
-	if lines.has(level):
-		_say_once("bloom_%d" % level, [lines[level]])
-
-
 func _update_grading(animate: bool) -> void:
 	grading.set_extras(_area_full_vector(), _bloom_strength(bloom.level) if _game.is_vassal_freed("K") else 0.0, animate, 4.0)
 	if _game.is_vassal_freed("K"):
@@ -1032,82 +962,15 @@ func _update_grading(animate: bool) -> void:
 	grading.set_state(c, m, y, 0.5 + 0.13 * _game.cmy_freed_count(), animate)
 
 
-# --- K: tutorial triggers ---------------------------------------------------------------
+# --- Dialogue ---------------------------------------------------------------
 
-## K is only a voice ("Voz") until it reveals itself at the very end.
 func say(lines: Array, speaker: String = "K", sequence_id: String = "") -> void:
-	if _ending_lock and sequence_id != "ending":
-		return
-	var revealed: bool = _final_stage >= 2 or _game.is_vassal_freed("K")
-	var voice := "K" if revealed else "Voz"
-	var mapped: Array = []
-	for line in lines:
-		if line is Array:
-			mapped.append([voice if line[0] == "K" else line[0], line[1]])
-		else:
-			mapped.append(line)
-	dialogue.say(mapped, voice if speaker == "K" else speaker, sequence_id)
+	if not _ending_lock or sequence_id == "ending":
+		dialogue.say(lines, speaker, sequence_id)
 
 
-func _say_once(key: String, lines: Array, speaker: String = "K") -> void:
-	if _game.dialogue_seen(key) or _ending_lock:
-		return
-	_game.mark_dialogue(key)
-	say(lines, speaker, key)
-
-
-## K comments when you first come near a sleeping guardian or an advanced challenge.
-func _update_proximity_comments() -> void:
-	if dialogue.is_busy() or not current_region in _game.AREAS:
-		return
-	var player_position := player.global_position
-	var letter: String = _game.AREA_VASSAL[current_region]
-	var vassal: VassalBody = vassals[letter]
-	if not vassal.awake and not vassal.completed and vassal.global_position.distance_to(player_position) < 520.0:
-		companion.on_near_sleeping_vassal(current_region)
-		return
-	if vassal.awake and not vassal.completed and vassal.global_position.distance_to(player_position) < 650.0:
-		if not _game.dialogue_seen("meet_" + letter):
-			# The first vassal you meet (asleep or awake) comes with what vassals are.
-			var lines: Array = companion.vassal_intro_lines()
-			for line in vassal.call("meet_lines"):
-				lines.append([line[0], str(line[1]).replace("%SLOW%", _key("echo_slow"))])
-			_say_once("meet_" + letter, lines)
-		return
-	for blob in _area_blobs[current_region]:
-		if blob.state == EchoBlob.State.LOST and not blob.dormant and blob.visible and blob.global_position.distance_to(player_position) < 330.0:
-			if not _game.dialogue_seen("need_%d" % blob.need):
-				companion.on_first_need(blob.need)
-				if dialogue.is_busy():
-					return
-	for spot in _set_piece_spots:
-		if spot[2] == current_region and (spot[1] as Vector2).distance_to(player_position) < 360.0:
-			companion.on_near_set_piece(spot[0])
-			return
-
-
-## If you stay stuck near an awake vassal, K offers a gentle hint, then a clearer one.
-func _update_vassal_hints(delta: float) -> void:
-	EchoBlob.hush = in_themed_challenge()
-	var active := ""
-	for letter in vassals:
-		var vassal: VassalBody = vassals[letter]
-		if vassal.awake and not vassal.completed and vassal.global_position.distance_to(player.global_position) < 900.0:
-			active = letter
-	if active == "":
-		_challenge_time = 0.0
-		return
-	_challenge_time += delta
-	var hints: Array = VASSAL_HINTS[active]
-	if _challenge_time > 50.0 and not dialogue.is_busy():
-		_say_once("stuck1_" + active, [str(hints[0]).replace("%s", _key("echo_slow"))])
-	if _challenge_time > 120.0 and not dialogue.is_busy():
-		_say_once("stuck2_" + active, [str(hints[1])])
-
-
-## True while a guardian's challenge (or K's finale) is in progress around the player.
 func in_themed_challenge() -> bool:
-	if _final_stage >= 1 and _final_stage <= 5:
+	if is_instance_valid(campaign_vassal_b) and campaign_vassal_b.state not in [VassalB.State.ASLEEP, VassalB.State.FREED] and campaign_vassal_b.global_position.distance_to(player.global_position) < VassalB.LOCK_RADIUS:
 		return true
 	for letter in vassals:
 		var vassal: VassalBody = vassals[letter]
@@ -1116,165 +979,43 @@ func in_themed_challenge() -> bool:
 	return false
 
 
-func _update_k_pointer() -> void:
-	if _game.progress["clearing_done"] or current_region != "clearing":
-		hud.set_pointer(Vector2.INF)
-		return
-	var target := companion.guide_target()
-	if target == Vector2.INF:
-		hud.set_pointer(Vector2.INF)
-		return
-	var canvas := get_viewport().get_canvas_transform()
-	var screen := canvas * target
-	var size := get_viewport().get_visible_rect().size
-	if Rect2(Vector2(40, 40), size - Vector2(80, 80)).has_point(screen):
-		hud.set_pointer(Vector2.INF)
-	else:
-		hud.set_pointer(screen)
-
-
-func _on_dialogue_finished(sequence_id: String) -> void:
-	if sequence_id == "intro":
-		_intro_running = false
-		emitter.input_enabled = true
-		hud.show_message("You can now use Ping (%s)." % _key("echo_ping"), 3.0)
-
-
 func intro_running() -> bool:
 	return _intro_running
 
 
-# --- K: final challenge -----------------------------------------------------------------
+# --- K at the Spring -----------------------------------------------------------------
 
-func _update_final(_delta: float) -> void:
-	if _game.is_vassal_freed("K") or _game.cmy_freed_count() < 3:
+func _update_k_interaction() -> void:
+	var nearby := not _spring_overview_running and current_region == "hub" and player.global_position.distance_to(k_body.global_position) < 160.0
+	if nearby and not _near_k and not _game.is_vassal_freed("K"):
+		hud.show_message("Press %s to talk to K." % _key("echo_dialogue"), 5.0)
+	_near_k = nearby
+
+
+func _talk_to_k() -> void:
+	if dialogue.is_busy() or _ending_lock:
 		return
-	if _final_stage == -1 and player.global_position.length() < 250.0:
-		_start_final_stage(1)
-
-
-func _start_final_stage(stage: int) -> void:
-	_final_stage = stage
-	var markers: Dictionary = geometry.region_data("hub")["markers"]
-	match stage:
-		1:
-			# No leaving the Nascente once K's challenge has begun.
-			for exit in [["exit_s", Vector2(320, 44)], ["exit_n", Vector2(320, 44)], ["exit_w", Vector2(44, 320)], ["exit_e", Vector2(44, 320)]]:
-				var gate := MembraneGate.new()
-				gate.size = exit[1]
-				gate.color = Color(0.3, 0.3, 0.35)
-				gate.position = markers[exit[0]]
-				add_child(gate)
-				_finale_gates.append(gate)
-			var missing: Array[int] = _game.grant_all_chords()
-			if not missing.is_empty():
-				var names: Array[String] = []
-				for pc in missing:
-					names.append(EchoNotes.chord_name_for(pc))
-				say([["K", "Antes de começares... leva também as vozes que ainda não aprendeste: %s." % ", ".join(names)]])
-				_apply_tone()
-			say([
-				["K", "Então chegaste."],
-				["K", "Antes de me veres, tens de me encontrar. Parti-me em quatro... algures nesta escuridão."],
-				["K", "Usa tudo o que aprendeste. Os teus acordes também."],
-			])
-			k_body.visible = false
-			k_body.always_visible = false
-			var parts := [
-				{"note": 0, "need": "SHY", "shy_silence": 5.0},
-				{"note": 2, "need": "STIMULATED", "hits": 3, "stim_window": 9.5},
-				{"note": 4, "need": "NOTE", "hits": 2},
-				{"note": 5, "need": "GENTLE", "hits": 2},
-			]
-			for index in range(4):
-				var data: Dictionary = parts[index].duplicate()
-				var at: Vector2 = markers["k_fragment_%d" % index]
-				data["id"] = ""  # final pieces are not saved: the finale restarts cleanly
-				data["pos"] = [at.x, at.y]
-				data["hidden"] = true
-				data["singer"] = true
-				var blob := spawn_blob(data, "k")
-				blob.freed.connect(_on_final_fragment_freed)
-				_final_fragments.append(blob)
-		2:
-			for blob in _final_fragments:
-				# Flying back into K: no longer part of the world (can't be pinged or leave echoes).
-				blob.remove_from_group("ping_blobs")
-				var tween := blob.create_tween()
-				tween.tween_property(blob, "global_position", Vector2.ZERO, 1.5).set_trans(Tween.TRANS_SINE)
-				tween.tween_callback(blob.set_dormant.bind(true))
-			k_body.visible = true
-			k_body.always_visible = true
-			k_body.modulate.a = 1.0
-			k_body.add_to_group("ping_blobs")
-			k_body.grey_until_freed = true
-			k_body.start_melody(PackedInt32Array([5, 2, 0]))
-			say([["K", "Agora ouve a minha canção... e devolve-ma."]])
-		3:
-			say([["K", "Ninguém se encontra sozinho. Chama as três ao mesmo tempo."]])
-			for pillar in [Vector2(-95, -40), Vector2(95, -40)]:
-				geometry.add_dynamic_obstacle(WorldGeometry.noisy_ellipse(pillar, 34, 34, 0.15, 999, 16))
-			fov.set_world_segments(geometry.segments, geometry.get_vision_rock_polygons(), geometry.outer_loops)
-			var spec := {"id": "k:trio", "area": "k", "group": "same_wave", "blobs": [
-				{"id": "", "pos": [-205, -70], "note": 6, "need": "NOTE"},
-				{"id": "", "pos": [205, -70], "note": 6, "need": "NOTE"},
-				{"id": "", "pos": [0, 210], "note": 6, "need": "NOTE"},
-			]}
-			var blobs := EncounterSpawner.spawn(spec, _creatures, geometry)
-			_final_trio = blobs[0].group
-			_final_trio.resolved.connect(func(_g: EchoBlobGroup) -> void: _start_final_stage(4))
-			k_body.global_position = Vector2(0, -235)  # out of the way of the trio and pillars
-		4:
-			# Touch, last of all: the spikes grow if you rush. Come close calmly and stay.
-			k_body.glide_to(Vector2(0, -150), 1.5)
-			say([
-				["K", "Falta o último sentido. Chega-te a mim... devagar."],
-				["K", "Tenho espinhos, como a vassala do Bosque. Crescem quando me apressam. Fica perto até baixarem."],
-			])
-			k_body.start_approach()
-		5:
-			k_body.soft_max_charge = 0.4
-			k_body.soft_distance = 170.0
-			k_body.start_soft()
-			say([["K", "Agora estás perto. Chama-me uma última vez... baixinho, como quem toca."]])
-
-
-func _on_final_fragment_freed(_blob: EchoBlob) -> void:
-	for blob in _final_fragments:
-		if not blob.is_freed():
-			return
-	_start_final_stage(2)
-
-
-func _on_k_mode_completed(mode: int) -> void:
-	if mode == VassalBody.Mode.MELODY and _final_stage == 2:
-		_start_final_stage(3)
-	elif mode == VassalBody.Mode.APPROACH and _final_stage == 4:
-		_start_final_stage(5)
-	elif mode == VassalBody.Mode.SOFT and _final_stage == 5:
-		_complete_game()
+	if _game.cmy_freed_count() >= 3:
+		if not _game.is_vassal_freed("K"):
+			_complete_game()
+	else:
+		say(["You found the Spring. The caves lie east, the forest north and the valley west.",
+			"When their guardians have found their colours again, come back and tell me what you heard."])
 
 
 func _complete_game() -> void:
-	_final_stage = 6
-	for gate in _finale_gates:
-		if is_instance_valid(gate):
-			gate.open()
 	k_body.visible = true
 	k_body.always_visible = true
 	k_body.modulate.a = 1.0
 	k_body.mode = VassalBody.Mode.IDLE
 	k_body.completed = true
 	k_body.remove_from_group("ping_blobs")
-	_game.free_vassal("K")
 	_game.progress["ended"] = true
 	var totals := blob_totals()
 	_game.progress["ending_blobs"] = [totals.x, totals.y]
-	_game.save_game()
+	_game.free_vassal("K")
 	player.controls_enabled = false
 	emitter.input_enabled = false
-	var grow := k_body.create_tween().set_parallel(true)
-	grow.tween_property(k_body, "radius", 80.0, 3.0).set_trans(Tween.TRANS_SINE)
 	k_body.glow = 1.0
 	k_body.base_color = Color(0.05, 0.05, 0.07)
 	geometry.set_floor_color("hub", BLACK_NASCENTE)
@@ -1331,7 +1072,7 @@ func resume_after_ending() -> void:
 # --- Input ------------------------------------------------------------------------------
 
 func _unhandled_input(event: InputEvent) -> void:
-	if demo_mode and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F10:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F10:
 		var playtest_logger := get_node_or_null("/root/PlaytestLogger")
 		if playtest_logger != null:
 			if event.ctrl_pressed:
@@ -1344,7 +1085,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		_show_demo_reset_confirmation()
 		return
-	if event.is_action_pressed("echo_chord"):
+	if not demo_mode and _spring_overview_running:
+		return
+	if not demo_mode and _near_k and event.is_action_pressed("echo_dialogue"):
+		_talk_to_k()
+	elif event.is_action_pressed("echo_chord"):
 		_toggle_chord()
 	elif event.is_action_pressed("echo_note_names"):
 		EchoBlob.always_show_note_names = not EchoBlob.always_show_note_names
@@ -1425,13 +1170,16 @@ func debug_wake_vassal(letter: String) -> void:
 	var area := _area_of(letter)
 	generate_area(area)
 	var vassal: VassalBody = vassals[letter]
-	if not vassal.awake:
+	if letter != "C" and not vassal.awake:
 		vassal.wake()
 	debug_teleport(area, "vassal")
 	hud.show_message("[DEBUG] Vassal %s awakened." % letter, 2.5)
 
 
 func debug_free_vassal(letter: String) -> void:
+	if letter == "C":
+		campaign_vassal_b.finish_challenge()
+		return
 	var vassal: VassalBody = vassals[letter]
 	if vassal.completed:
 		return
@@ -1444,7 +1192,7 @@ func debug_free_current_area() -> void:
 	var area := current_region
 	if not area in _area_blobs:
 		return
-	var needed := area_needed(area) - area_freed(area) if area in _game.AREAS else area_total(area)
+	var needed := area_total(area)
 	for blob in _area_blobs[area]:
 		if needed <= 0:
 			break
@@ -1452,7 +1200,7 @@ func debug_free_current_area() -> void:
 			blob.set_dormant(false)
 			blob.free_blob()
 			needed -= 1
-	hud.show_message("[DEBUG] Enough blobs helped in %s." % _region_title(area), 2.5)
+	hud.show_message("[DEBUG] All blobs helped in %s." % _region_title(area), 2.5)
 
 
 func debug_finish_clearing() -> void:
@@ -1465,8 +1213,6 @@ func debug_finish_clearing() -> void:
 		_game.mark_dialogue(key)
 	_intro_running = false
 	emitter.input_enabled = true
-	if companion.marker != null:
-		companion.marker.visible = false
 	dialogue.clear()
 	debug_teleport("hub", "test_start")
 
@@ -1515,10 +1261,6 @@ func debug_ending(level: int) -> void:
 		debug_finish_clearing()
 	for area in _game.AREAS:
 		generate_area(area)
-		for blob in _area_blobs[area]:
-			if area_freed(area) >= area_needed(area):
-				break
-			_debug_free_blob(blob)
 	_bloom_override = -1
 	var fractions := [0.0, 0.0, 0.5, 0.75, 1.0]
 	var totals := blob_totals()
@@ -1538,14 +1280,7 @@ func debug_ending(level: int) -> void:
 		_bloom_override = level
 	for letter in ["Y", "C", "M"]:
 		debug_free_vassal(letter)
-	for blob in _final_fragments:
-		blob.set_dormant(true)
-	# Arrival speeches (Nascente, areas, vassals) would otherwise play over the ending.
-	for key in ["hub_first", "vista_intro", "som_intro", "tato_intro", "vassal_intro"]:
-		_game.mark_dialogue(key)
-	for area in _game.AREAS:
-		_game.mark_dialogue("asleep_" + area)
-		_game.mark_dialogue("meet_" + _game.AREA_VASSAL[area])
+	_game.progress["spring_seen"] = true
 	current_region = "hub"
 	dialogue.clear()
 	# Just below K (as in the real ending, where you end up beside it), so both are in view.

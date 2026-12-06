@@ -23,7 +23,7 @@ const LAYOUT_VERSION := 2
 static func regions() -> Array:
 	# Areas follow the CMY order around the hub: C (Vale) west, M (Bosque) north,
 	# Y (Grutas) east. They were authored elsewhere and are moved by these transforms.
-	return [_hub(), _clearing(), _transform(_vista(), "vista"), _transform(_som(), "som"), _transform(_tato(), "tato")]
+	return [_hub(), DemoLayout.campaign_clearing(), _transform(_vista(), "vista"), _transform(_som(), "som"), _transform(_tato(), "tato")]
 
 
 ## Where each area was authored -> where it sits now.
@@ -115,50 +115,6 @@ static func _hub() -> Dictionary:
 	}
 
 
-static func _clearing() -> Dictionary:
-	return {
-		"name": "clearing", "title": "The Clearing", "floor_color": Color(0.30, 0.31, 0.30),  # neutral: only the 3 zones carry an ink
-		"flora": [Color(0.5, 0.85, 0.55), Color(0.85, 0.9, 0.5), Color(0.55, 0.8, 0.9)],
-		"rooms": [
-			[Vector2(-430, 1840), 230, 200, 0.18, 21],  # start nest
-			[Vector2(0, 1600), 560, 400, 0.12, 22],  # main glade (with the pond)
-			[Vector2(-680, 1420), 260, 230, 0.15, 23],  # west nook (shy), roomy
-			[Vector2(620, 1740), 280, 240, 0.15, 24],  # east glade (pair around rock)
-			[Vector2(580, 1320), 170, 150, 0.2, 25],  # hidden alcove
-			[Vector2(130, 2240), 190, 140, 0.18, 26],  # south pocket (behind the current)
-		],
-		"corridors": [
-			[[Vector2(0, 1320), Vector2(30, 1080), Vector2(-10, 850), Vector2(0, 600)], 190],
-			[[Vector2(650, 1530), Vector2(615, 1420), Vector2(580, 1320)], 120],
-			[[Vector2(100, 1940), Vector2(115, 2050), Vector2(130, 2150)], 170],
-		],
-		"rocks": [
-			[Vector2(620, 1740), 72, 201],
-			[Vector2(-200, 1500), 45, 202], [Vector2(-560, 1640), 40, 204],
-		],
-		"ridges": [
-			[[Vector2(-440, 1300), Vector2(-425, 1390)], 36],
-		],
-		# Mi waits on a lily pad in the pond: too far for a quick ping, so you learn to charge.
-		"pools": [[Vector2(220, 1460), 240, 180, 27]],
-		# A current in front of the south pocket: you learn to dash.
-		"currents": [[Vector2(115, 2045), Vector2(185, 130), Vector2.UP]],
-		"sites": [],
-		"markers": {
-			"start": Vector2(-470, 1880),
-			"fa": Vector2(-180, 1760), "mi": Vector2(220, 1460),
-			"shy": Vector2(-700, 1380),
-			"pair_a": Vector2(470, 1740), "pair_b": Vector2(770, 1740),
-			"stim": Vector2(140, 2260), "hidden": Vector2(590, 1300),
-			"k_start": Vector2(-330, 1800), "gate": Vector2(0, 960),
-			# Tutorial guide lights: exactly where to stand for each lesson.
-			"g_fa": Vector2(-330, 1720), "g_mi": Vector2(220, 1685), "g_shy": Vector2(-600, 1530),
-			"g_pair": Vector2(620, 1575), "g_current": Vector2(115, 1890), "g_stim": Vector2(140, 2140),
-			"g_hidden": Vector2(630, 1460),
-		},
-	}
-
-
 static func _vista() -> Dictionary:
 	return {
 		"name": "vista", "title": "Caves of Sight", "floor_color": Color(0.50, 0.42, 0.14),
@@ -175,6 +131,7 @@ static func _vista() -> Dictionary:
 			[Vector2(-1680, 860), 160, 150, 0.25, 38],
 			[Vector2(-3380, 20), 190, 170, 0.25, 39],
 			[Vector2(-3760, 0), 400, 360, 0.12, 40],  # Y chamber
+			[Vector2(-2680, 1390), 310, 260, 0.14, 81],
 		],
 		"corridors": [
 			[[Vector2(-640, 0), Vector2(-1000, 50), Vector2(-1350, -30), Vector2(-1620, 0)], 200],
@@ -189,6 +146,7 @@ static func _vista() -> Dictionary:
 			[[Vector2(-1950, 720), Vector2(-1820, 810), Vector2(-1680, 860)], 120],
 			[[Vector2(-3280, 10), Vector2(-3330, 20), Vector2(-3400, 20)], 170],
 			[[Vector2(-3520, 20), Vector2(-3580, 0), Vector2(-3640, 0)], 170],
+			[[Vector2(-2760, 960), Vector2(-2600, 1120), Vector2(-2650, 1270)], 145],
 		],
 		"rocks": [
 			[Vector2(-2820, 10), 70, 301], [Vector2(-2600, -220), 45, 302], [Vector2(-3060, 260), 50, 303],
@@ -206,6 +164,7 @@ static func _vista() -> Dictionary:
 			[Vector2(-1850, 40), 190], [Vector2(-2050, -560), 210], [Vector2(-2120, 700), 210],
 			[Vector2(-2620, -20), 160], [Vector2(-3020, 30), 160], [Vector2(-1680, 860), 80],
 			[Vector2(-3380, 20), 90], [Vector2(-2780, 370), 100], [Vector2(-2230, -740), 110],
+			[Vector2(-2730, 1470), 145],
 		],
 		"markers": {
 			"entry": Vector2(-1500, 0), "vassal": Vector2(-3760, 0), "vassal_gate": Vector2(-3590, 0),
@@ -239,7 +198,8 @@ static func _som() -> Dictionary:
 			[Vector2(560, -3060), 330, 300, 0.18, 46],
 			[Vector2(-1260, -1900), 180, 170, 0.22, 47],
 			[Vector2(1260, -1900), 180, 170, 0.22, 48],
-			[Vector2(0, -3520), 430, 330, 0.12, 49],  # C chamber
+			[Vector2(0, -3520), 550, 470, 0.12, 49],  # B chamber
+			[Vector2(-1080, -3020), 300, 235, 0.16, 82],
 		],
 		"corridors": [
 			[[Vector2(0, -620), Vector2(40, -900), Vector2(-20, -1150), Vector2(0, -1400)], 210],
@@ -254,6 +214,7 @@ static func _som() -> Dictionary:
 			[[Vector2(1150, -2000), Vector2(1200, -1950), Vector2(1260, -1900)], 140],
 			[[Vector2(-420, -3300), Vector2(-320, -3380), Vector2(-220, -3440)], 170],
 			[[Vector2(420, -3300), Vector2(320, -3380), Vector2(220, -3440)], 170],
+			[[Vector2(-770, -3050), Vector2(-900, -3100), Vector2(-1030, -3060)], 150],
 		],
 		"rocks": rocks,
 		"ridges": [
@@ -265,7 +226,7 @@ static func _som() -> Dictionary:
 		"sites": [
 			[Vector2(-420, -1600), 170], [Vector2(420, -1600), 170], [Vector2(0, -2450), 140],
 			[Vector2(-480, -3100), 170], [Vector2(-1240, -1880), 90], [Vector2(1240, -1880), 90],
-			[Vector2(0, -1760), 110],
+			[Vector2(0, -1760), 110], [Vector2(-1110, -3000), 150],
 		],
 		"markers": {
 			"entry": Vector2(0, -1350), "vassal": Vector2(0, -3540), "vassal_gate": Vector2(0, -3200),
@@ -284,12 +245,14 @@ static func _tato() -> Dictionary:
 		[Vector2(3160, 800), 300, 280, 0.2, 56],
 		[Vector2(2000, -1060), 170, 150, 0.25, 57],
 		[Vector2(2000, 1060), 170, 150, 0.25, 58],
-		[Vector2(3760, 0), 390, 350, 0.12, 59],  # M chamber
+		[Vector2(3830, 0), 610, 540, 0.12, 59],  # M chamber
+		[Vector2(3620, 1110), 320, 260, 0.16, 83],
 	]
 	var sites: Array = [
 		[Vector2(1850, 0), 180], [Vector2(2150, -600), 150], [Vector2(2390, -730), 140],
 		[Vector2(2150, 600), 150], [Vector2(2390, 730), 140], [Vector2(2700, -120), 190],
 		[Vector2(3020, 140), 190], [Vector2(2000, 1060), 80], [Vector2(2690, 250), 110],
+		[Vector2(3700, 1140), 150],
 	]
 	# Places reserved for the hand-designed advanced challenges (no trunks there).
 	var keep_clear: Array = [[Vector2(3160, -800), 190], [Vector2(3160, 820), 190], [Vector2(2000, -1060), 110]]
@@ -334,6 +297,7 @@ static func _tato() -> Dictionary:
 			[[Vector2(2130, -870), Vector2(2060, -960), Vector2(2000, -1060)], 130],
 			[[Vector2(2130, 870), Vector2(2060, 960), Vector2(2000, 1060)], 130],
 			[[Vector2(3320, 0), Vector2(3420, 20), Vector2(3500, 0)], 180],
+				[[Vector2(3350, 880), Vector2(3520, 970), Vector2(3630, 1070)], 155],
 		],
 		"rocks": rocks,
 		"ridges": [

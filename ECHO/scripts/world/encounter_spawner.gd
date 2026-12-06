@@ -30,7 +30,9 @@ static func spawn(spec: Dictionary, parent: Node, geometry: WorldGeometry) -> Ar
 	var blobs: Array[EchoBlob] = []
 	# Shift each encounter as a unit: individual blob identities vary between runs,
 	# while authored musical relationships (shared notes and intervals) stay intact.
-	var note_shift := randi_range(0, EchoNotes.NOTE_COUNT - 1)
+	var note_shift := int(spec.get("note_shift", 0))
+	if spec.get("area") == "demo":
+		note_shift = randi_range(0, EchoNotes.NOTE_COUNT - 1)
 	for data in spec["blobs"]:
 		var blob := make_blob(data, spec.get("area", ""), note_shift)
 		container.add_child(blob)

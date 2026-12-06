@@ -92,6 +92,19 @@ func is_freed() -> bool:
 	return state == State.FREED
 
 
+func restore_freed() -> void:
+	state = State.FREED
+	body.completed = true
+	body.awake = true
+	for crystal in crystals:
+		crystal.set_lit(true)
+
+
+func finish_challenge() -> void:
+	if not is_freed():
+		_free()
+
+
 func crystal_for(degree: int) -> NoteCrystal:
 	return crystals[EchoNotes.pitch_class(degree)]
 
@@ -253,12 +266,8 @@ func _complete_phase() -> void:
 
 
 func _free() -> void:
-	state = State.FREED
+	restore_freed()
 	_lock_ping(false)
-	body.completed = true
-	body.awake = true
-	for crystal in crystals:
-		crystal.set_lit(true)
 	# A last bright run up the scale, one crystal after the other.
 	for index in range(crystals.size()):
 		get_tree().create_timer(0.14 * index).timeout.connect(crystals[index].ring.bind(-8.0))

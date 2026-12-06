@@ -1,5 +1,5 @@
 extends Control
-## Title screen: Demo, options, and quit; campaign entries are kept hidden for now.
+## Title screen for the campaign, standalone demo, and settings.
 
 const WORLD_SCENE := "res://scenes/world/game_world.tscn"
 const DEMO_SCENE := "res://scenes/world/demo_world.tscn"
@@ -33,16 +33,13 @@ func _ready() -> void:
 	title_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	column.add_child(title_logo)
 	column.add_child(Control.new())
+	var continue_button: Button
 	if game.has_save():
-		var continue_button := UiStyle.button("Continue")
+		continue_button = UiStyle.button("Continue")
 		continue_button.pressed.connect(_continue)
-		continue_button.visible = false
-		continue_button.focus_mode = Control.FOCUS_NONE
 		column.add_child(continue_button)
 	var new_button := UiStyle.button("New Game")
 	new_button.pressed.connect(_new_game)
-	new_button.visible = false
-	new_button.focus_mode = Control.FOCUS_NONE
 	column.add_child(new_button)
 	var resume_button: Button = null
 	if game.suspended_demo != null and is_instance_valid(game.suspended_demo):
@@ -58,7 +55,7 @@ func _ready() -> void:
 	var quit := UiStyle.button("Quit")
 	quit.pressed.connect(func() -> void: get_tree().quit())
 	column.add_child(quit)
-	(resume_button if resume_button != null else demo_button).grab_focus.call_deferred()
+	(continue_button if continue_button != null else new_button).grab_focus.call_deferred()
 
 	# TEST shortcuts (will not exist in the final game).
 	var test_box := VBoxContainer.new()
@@ -84,9 +81,21 @@ func _ready() -> void:
 
 
 func _new_game() -> void:
+	if not get_node("/root/Game").has_save():
+		_start_new_game()
+		return
+	var confirmation := ConfirmationDialog.new()
+	confirmation.title = "Start a new game"
+	confirmation.dialog_text = "Replace your current campaign save?"
+	confirmation.confirmed.connect(_start_new_game)
+	confirmation.canceled.connect(confirmation.queue_free)
+	add_child(confirmation)
+	confirmation.popup_centered()
+
+
+func _start_new_game() -> void:
 	var game := get_node("/root/Game")
 	game.test_mode = false
-	game.delete_save()
 	game.new_progress()
 	game.save_game()
 	get_tree().change_scene_to_file(WORLD_SCENE)

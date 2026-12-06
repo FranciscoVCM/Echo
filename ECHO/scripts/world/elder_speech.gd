@@ -17,44 +17,44 @@ static func lines(progress: Dictionary, freed: int = -1, total: int = 0, level: 
 			if not str(blob_id).begins_with("vassal"):
 				freed += 1
 	var areas: Array = progress.get("areas_entered", [])
-	var area_names := {"vista": "pelas Grutas, no escuro", "som": "pelo Vale, a ouvir", "tato": "pelo Bosque, devagar"}
+	var area_names := {"vista": "in the caves, in the dark", "som": "in the valley, listening", "tato": "in the forest, taking your time"}
 
 	var result: Array = [
-		["K", "...Aqui estou. Sem pedaços em falta."],
-		["K", "Eu sou a K. A cor mais escura, a que dá forma a todas as outras."],
-		["K", "Quando deixámos de nos ouvir uns aos outros, fechei-me. E as cores foram-se comigo."],
-		["K", "Também eu fui vassala, como as outras três. Já não guardo nenhum lugar... só o que fui aprendendo."],
-		["K", "Fui eu que te guiei. Mas fui também uma das que precisava de ser encontrada."],
+		["K", "Here you are again. Look how much colour you brought with you."],
+		["K", "I am K, the darkest colour, the one that gives shape to the others."],
+		["K", "When we stopped listening to each other, I closed myself off. The colours faded with me."],
+		["K", "I was a guardian too, like the other three. Now I keep what I learned here at the Spring."],
+		["K", "I stayed here while you wandered. Thank you for coming back to tell me what you found."],
 	]
 	if not areas.is_empty() and area_names.has(areas[0]):
-		result.append(["K", "Começaste %s. Interessante... cada um começa pelo sentido em que mais confia." % area_names[areas[0]]])
+		result.append(["K", "You started %s. We all begin with the sense we trust most." % area_names[areas[0]]])
 	if total > 0:
-		result.append(["K", "Ajudaste %d das %d blobs deste mundo, em cerca de %d minutos." % [freed, total, maxi(minutes, 1)]])
+		result.append(["K", "You helped %d of the %d blobs in this world, in about %d minutes." % [freed, total, maxi(minutes, 1)]])
 	else:
-		result.append(["K", "Ajudaste %d blobs, em cerca de %d minutos." % [freed, maxi(minutes, 1)]])
+		result.append(["K", "You helped %d blobs in about %d minutes." % [freed, maxi(minutes, 1)]])
 	match level:
 		4:
-			result.append(["K", "Todas. Não deixaste ninguém para trás. Olha à tua volta... nunca vi o mundo assim."])
+			result.append(["K", "Every one of them. Look around you. I've never seen the world like this."])
 		3:
-			result.append(["K", "Quase todas te ouviram. Vês estas cores todas? Fomos muitos a voltar."])
+			result.append(["K", "Almost everyone heard you. Look at all these colours. So many of us found our way back."])
 		2:
-			result.append(["K", "Mais de metade voltou a cantar. O mundo acordou... mas ainda há cantos cinzentos."])
+			result.append(["K", "More than half are singing again. The world has woken up, and some corners are still grey."])
 		_:
-			result.append(["K", "Muitas ainda estão perdidas por aí, à espera de quem as oiça. Por isso o mundo só acordou em parte."])
+			result.append(["K", "Many are still out there, waiting for someone to hear them. The world is only partly awake."])
 	if wrong > 25:
-		result.append(["K", "Erraste muitas notas. %d vezes, contei-as. E ainda bem: foi assim que as aprendeste a ouvir." % wrong])
+		result.append(["K", "You played %d wrong notes. Each try taught you a little more about what you heard." % wrong])
 	elif wrong > 0:
-		result.append(["K", "Às vezes erraste a nota. Não faz mal. Uma resposta errada também é uma pergunta."])
+		result.append(["K", "Sometimes you played the wrong note. An answer can be a question too."])
 	else:
-		result.append(["K", "Quase nunca erraste uma nota. Ouves com atenção."])
+		result.append(["K", "You hardly ever missed a note. You listen closely."])
 	if startles + scares > 12:
-		result.append(["K", "Nem sempre esperaste quando era preciso silêncio, ou calma. Mas voltaste sempre a tentar, com mais cuidado."])
+		result.append(["K", "Sometimes a blob needed more time or quiet. You kept coming back and tried again with care."])
 	else:
-		result.append(["K", "Soubeste esperar. Há quem ache que ajudar é fazer muito... tu percebeste que às vezes é fazer menos."])
+		result.append(["K", "You knew when to wait. Sometimes that is all someone needs."])
 	if chord_pings > 10:
-		result.append(["K", "E aprendeste a falar com várias vozes ao mesmo tempo."])
-	result.append(["K", "Não foste tu que deste cor ao mundo. Foram elas, quando se sentiram compreendidas."])
+		result.append(["K", "You learned to speak in several voices at once."])
+	result.append(["K", "The blobs brought colour back when they felt understood. You helped them get there."])
 	if level < 4:
-		result.append(["K", "Mas o mundo continua aqui. Cada blob que ainda ouvires vai trazer-lhe mais cor."])
-	result.append(["K", "Obrigada por ouvires."])
+		result.append(["K", "The world is still here. Every blob you listen to will bring it a little more colour."])
+	result.append(["K", "Thank you for listening."])
 	return result

@@ -48,11 +48,11 @@ func _init(world_geometry: WorldGeometry, seed_value: int) -> void:
 	rng.seed = seed_value
 
 
-func generate_area(area: String, sites: Array) -> Array:
+func generate_area(area: String, sites: Array, first_site := 0) -> Array:
 	_pattern_counts.clear()
 	_last_pattern = ""
 	var specs: Array = []
-	for site_index in range(sites.size()):
+	for site_index in range(first_site, sites.size()):
 		var site: Array = sites[site_index]
 		var spec := {}
 		for attempt in range(40):

@@ -35,19 +35,19 @@ func _ready() -> void:
 	column.add_child(travel)
 	for entry in [["Clearing", "clearing", "start"], ["Spring", "hub", "test_start"], ["Caves", "vista", "entry"],
 			["Valley", "som", "entry"], ["Forest", "tato", "entry"], ["Sanctuary", "hub", "center"],
-			["Vassal Y", "vista", "vassal"], ["Vassal C", "som", "vassal"], ["Vassal M", "tato", "vassal"]]:
+			["Vassal Y", "vista", "vassal"], ["Vassal B", "som", "vassal"], ["Vassal M", "tato", "vassal"]]:
 		_button(travel, entry[0], Callable(world, "debug_teleport").bind(entry[1], entry[2]))
 	_section(column, "Challenges")
 	var wake := HBoxContainer.new()
 	column.add_child(wake)
 	for letter in ["Y", "C", "M"]:
-		_button(wake, "Wake " + letter, Callable(world, "debug_wake_vassal").bind(letter))
+		_button(wake, "Visit " + ("B" if letter == "C" else letter), Callable(world, "debug_wake_vassal").bind(letter))
 	var free := HBoxContainer.new()
 	column.add_child(free)
 	for letter in ["Y", "C", "M"]:
-		_button(free, "Free " + letter, Callable(world, "debug_free_vassal").bind(letter))
-	_button(column, "Help enough blobs in the current area", Callable(world, "debug_free_current_area"))
-	_section(column, "Areas (vassal freed) · standard = minimum, complete = all blobs")
+		_button(free, "Free " + ("B" if letter == "C" else letter), Callable(world, "debug_free_vassal").bind(letter))
+	_button(column, "Help the blobs in the current area", Callable(world, "debug_free_current_area"))
+	_section(column, "Areas · vassal only or all blobs")
 	var areas := GridContainer.new()
 	areas.columns = 3
 	column.add_child(areas)
@@ -57,7 +57,7 @@ func _ready() -> void:
 		_button(areas, entry[0] + " complete", Callable(world, "debug_clear_area").bind(entry[1], true))
 	_button(column, "Complete the Clearing", Callable(world, "debug_finish_clearing"))
 	_button(column, "Unlock all chords", Callable(world, "debug_grant_chords"))
-	_button(column, "Go to the final challenge (K)", Callable(world, "debug_go_final"))
+	_button(column, "Go to K with all vassals freed", Callable(world, "debug_go_final"))
 	_section(column, "Ending: colour burst by level (blobs helped)")
 	var endings := HBoxContainer.new()
 	column.add_child(endings)

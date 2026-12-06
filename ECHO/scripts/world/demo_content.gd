@@ -22,6 +22,9 @@ var creatures: Node2D
 var geometry: WorldGeometry
 var player: PlayerController
 var currents: Array[CurrentZone] = []
+var campaign := false
+var campaign_seed := 0
+var spawned_blobs: Array[EchoBlob] = []
 
 var _labels: Array[Dictionary] = []
 var _labels_visible := false
@@ -59,7 +62,7 @@ func _process(delta: float) -> void:
 		_dash_hint_elapsed = 0.0
 		_hide_dash_current_hint()
 		return
-	if player.global_position.distance_to(DASH_CURRENT_HINT_POSITION) <= DASH_CURRENT_HINT_RADIUS:
+	if player.global_position.distance_to(to_global(DASH_CURRENT_HINT_POSITION)) <= DASH_CURRENT_HINT_RADIUS:
 		_dash_hint_elapsed += delta
 		if _dash_hint_elapsed >= DASH_CURRENT_HINT_DELAY and not _dash_hint_shown:
 			_show_dash_current_hint()
@@ -89,6 +92,8 @@ func _hide_dash_current_hint() -> void:
 	_dash_hint_tween.tween_callback(_dash_hint_label.hide)
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if campaign:
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_L:
 		_labels_visible = not _labels_visible
 		if is_instance_valid(_interaction_counter):
@@ -101,7 +106,8 @@ func build() -> void:
 	if _built or creatures == null or geometry == null or player == null:
 		return
 	_built = true
-	_build_interaction_counter()
+	if not campaign:
+		_build_interaction_counter()
 	_spawn_connection()
 	_spawn_shy_blob()
 	_spawn_invitation_blob()
@@ -111,8 +117,9 @@ func build() -> void:
 	_spawn_long_ping_blob()
 	_spawn_same_wave_angle()
 	_spawn_calm_approach()
-	_spawn_vassal_b()
-	register_blob_signals()
+	if not campaign:
+		_spawn_vassal_b()
+		register_blob_signals()
 	queue_redraw()
 
 
@@ -128,7 +135,7 @@ func _spawn_connection() -> void:
 			{"id": "", "pos": [-730.0, -720.0], "note": 4, "need": "NOTE", "singer": true},
 		],
 	}
-	var blobs := EncounterSpawner.spawn(spec, creatures, geometry)
+	var blobs := _spawn_group(spec)
 	_track_group_completion(blobs, "connection")
 	_add_label(Vector2(-1000.0, -960.0), "01 · CONNECTION")
 
@@ -162,13 +169,13 @@ func _spawn_invitation_blob() -> void:
 			"abandon_time": 1.0,
 			"destination_radius": 65.0,
 			"completion_delay_after_arrival": 2.0,
-			"destination": destination,
+			"destination": to_global(destination),
 			"waypoints": [
-				Vector2(-960.0, 680.0),
-				Vector2(-1040.0, 700.0),
-				Vector2(-1120.0, 700.0),
-				Vector2(-1180.0, 740.0),
-				blob_arrival,
+				to_global(Vector2(-960.0, 680.0)),
+				to_global(Vector2(-1040.0, 700.0)),
+				to_global(Vector2(-1120.0, 700.0)),
+				to_global(Vector2(-1180.0, 740.0)),
+				to_global(blob_arrival),
 			],
 		},
 	})
@@ -178,7 +185,7 @@ func _spawn_invitation_blob() -> void:
 func _spawn_invitation_flower(at: Vector2) -> void:
 	var anchor := Node2D.new()
 	anchor.name = "InvitationFlowerAnchor"
-	anchor.position = at
+	anchor.position = to_global(at)
 	creatures.add_child(anchor)
 
 	var flower := Sprite2D.new()
@@ -192,10 +199,10 @@ func _spawn_invitation_flower(at: Vector2) -> void:
 
 
 func _spawn_guidance_blob() -> void:
-	var markers: Dictionary = geometry.region_data("demo")["markers"]
+	var markers: Dictionary = _region_markers()
 	var home: Vector2 = markers["guide"]
 	var destination: Vector2 = markers["guide_destination"]
-	_make_blob(home, 3, "NOTE", 29.0, {
+	_make_blob(to_local(home), 3, "NOTE", 29.0, {
 		"interaction_id": "ping_guidance",
 		"interaction_config": {
 			"movement_speed": 150.0,
@@ -236,7 +243,7 @@ func _spawn_dash_current() -> void:
 	var flow := zone.direction.normalized()
 	var start := zone.global_position - flow * 200.0
 	var finish := zone.global_position + flow * 200.0
-	var blob := _make_blob(start, 6, "NOTE", 28.0, {
+	var blob := _make_blob(to_local(start), 6, "NOTE", 28.0, {
 		"interaction_id": "dash_current",
 		"interaction_config": {
 			"current_zone": zone,
@@ -245,6 +252,7 @@ func _spawn_dash_current() -> void:
 		},
 	})
 	_dash_current_interaction = blob.get_node_or_null("Interaction") as BlobDashCurrentInteraction
+	_dash_current_crossed = blob.is_freed()
 	_create_dash_current_hint()
 	_add_label(Vector2(1225.0, -125.0), "06 · DASH WITH ME")
 
@@ -274,7 +282,7 @@ func _spawn_long_ping_blob() -> void:
 	island.set("side_color", Color(0.11, 0.14, 0.17, 1.0))
 	island.set("outline_color", Color(0.48, 0.54, 0.57, 0.48))
 	creatures.add_child(island)
-	island.call("configure", WorldGeometry.noisy_ellipse(center, 94.0, 94.0, 0.18, 3115, 16))
+	island.call("configure", WorldGeometry.noisy_ellipse(to_global(center), 94.0, 94.0, 0.18, 3115, 16))
 
 	var blob := _make_blob(center, 4, "NOTE", 34.0, {
 		"anchored": true,
@@ -296,7 +304,7 @@ func _spawn_same_wave_angle() -> void:
 			{"id": "", "pos": [-65.0, -205.0], "note": 1, "need": "NOTE", "singer": false},
 		],
 	}
-	var blobs := EncounterSpawner.spawn(spec, creatures, geometry)
+	var blobs := _spawn_group(spec)
 	if not blobs.is_empty() and blobs[0].get_parent() is EchoBlobGroup:
 		var group := blobs[0].get_parent() as EchoBlobGroup
 		group.draw_links = true
@@ -304,14 +312,15 @@ func _spawn_same_wave_angle() -> void:
 	_add_label(Vector2(-65.0, -330.0), "08 · ONE PING, THREE BLOBS")
 
 func _spawn_calm_approach() -> void:
-	var markers: Dictionary = geometry.region_data("demo")["markers"]
-	_calm_blob = _make_blob(markers["calm_approach"], 2, "NOTE", 28.0, {
+	var markers: Dictionary = _region_markers()
+	var home := to_local(markers["calm_approach"])
+	_calm_blob = _make_blob(home, 2, "NOTE", 28.0, {
 		"singer": true,
 		"call_interval": 6.0,
 		"interaction_id": "calm_approach",
 	})
 	_calm_hint_label = _make_hint_label("CalmApproachHint", "Hold Shift to move gently")
-	_add_label(markers["calm_approach"] + Vector2(0.0, -150.0), "09 · SLOW STEPS")
+	_add_label(home + Vector2(0.0, -150.0), "09 · SLOW STEPS")
 
 
 func _update_calm_hint(delta: float) -> void:
@@ -388,24 +397,52 @@ func _on_vassal_b_freed(_vassal: VassalB) -> void:
 
 
 func _make_blob(at: Vector2, note: int, need: String, radius: float, extras: Dictionary = {}) -> EchoBlob:
+	var world_position := to_global(at)
+	var interaction_key := str(extras.get("interaction_id", ""))
 	var data := {
-		"id": "",
-		"pos": [at.x, at.y],
+		"id": "clearing:" + interaction_key if campaign else "",
+		"pos": [world_position.x, world_position.y],
 		"note": note,
 		"need": need,
 		"radius": radius,
 	}
 	for key in extras:
 		data[key] = extras[key]
-	var blob := EncounterSpawner.make_blob(data, "demo")
-	var interaction_key := str(extras.get("interaction_id", ""))
+	var note_shift := posmod(hash(interaction_key) + campaign_seed, EchoNotes.NOTE_COUNT) if campaign else -1
+	var blob := EncounterSpawner.make_blob(data, "clearing" if campaign else "demo", note_shift)
 	if not interaction_key.is_empty():
 		blob.freed.connect(_on_single_interaction_completed.bind(interaction_key))
 	if extras.has("call_interval"):
 		blob.call_interval = float(extras["call_interval"])
 	creatures.add_child(blob)
+	if blob.is_freed():
+		var interaction := blob.get_node_or_null("Interaction") as BlobInteraction
+		if interaction != null:
+			interaction.is_completed = true
+	spawned_blobs.append(blob)
 	total_blobs += 1
 	return blob
+
+
+func _region_markers() -> Dictionary:
+	return geometry.region_data("clearing" if campaign else "demo")["markers"]
+
+
+func _spawn_group(spec: Dictionary) -> Array[EchoBlob]:
+	var encounter_id := str(spec["id"])
+	if campaign:
+		encounter_id = encounter_id.replace("demo:", "clearing:")
+		spec["id"] = encounter_id
+		spec["area"] = "clearing"
+		spec["note_shift"] = posmod(hash(encounter_id) + campaign_seed, EchoNotes.NOTE_COUNT)
+		for index in range(spec["blobs"].size()):
+			var data: Dictionary = spec["blobs"][index]
+			var at := to_global(Vector2(data["pos"][0], data["pos"][1]))
+			data["pos"] = [at.x, at.y]
+			data["id"] = "%s:%d" % [encounter_id, index]
+	var blobs := EncounterSpawner.spawn(spec, creatures, geometry)
+	spawned_blobs.append_array(blobs)
+	return blobs
 
 
 func _build_interaction_counter() -> void:
@@ -453,7 +490,7 @@ func _mark_interaction_completed(interaction_key: String) -> void:
 		return
 	_completed_interactions[interaction_key] = true
 	_refresh_interaction_counter()
-	if are_all_interactions_completed():
+	if not campaign and are_all_interactions_completed():
 		_start_completion_sequence()
 
 

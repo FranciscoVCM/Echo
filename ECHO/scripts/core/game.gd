@@ -13,10 +13,6 @@ const CHORD_UNLOCK_COUNT := 5
 const NOTE_COUNT := 7
 const AREAS: PackedStringArray = ["vista", "som", "tato"]
 const AREA_VASSAL := {"vista": "Y", "som": "C", "tato": "M"}
-## Fraction of an area's creatures that must be helped before its guardian wakes. Low on
-## purpose: the vassal should be reachable almost right away, after interacting a little
-## with the area (exploring, not collecting). There is no counter on screen.
-const AREA_WAKE_RATIO := 0.25
 ## Fraction of ALL blobs helped (Clareira + the three areas) for each "bloom" level after K:
 ## below the first value = level 1, then 2, 3, and 4 when every single blob was helped.
 const BLOOM_THRESHOLDS: Array[float] = [0.5, 0.75, 1.0]
@@ -186,6 +182,8 @@ func new_progress(seed_value: int = -1) -> void:
 	progress = {
 		"seed": seed_value,
 		"clearing_done": false,
+		"clearing_awakened": false,
+		"spring_seen": false,
 		"freed": {},  # blob id -> pitch class
 		"freed_area": {},  # blob id -> area name
 		"vassals": {"C": false, "M": false, "Y": false, "K": false},
@@ -197,7 +195,7 @@ func new_progress(seed_value: int = -1) -> void:
 			"startles": 0, "scares": 0, "gentle_approaches": 0,
 		},
 		"ended": false,
-		## Chords given by K at the start of the finale (so every chord can be used there).
+		## Optional debug unlock. Retained for saves from before the campaign port.
 		"granted_chords": false,
 		"layout_version": WorldLayout.LAYOUT_VERSION,
 	}

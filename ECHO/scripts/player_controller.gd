@@ -395,6 +395,11 @@ func _bounced_by_blob(blob: EchoBlob, incoming_velocity: Vector2) -> void:
 		away = -incoming_velocity.normalized()
 	if away == Vector2.ZERO:
 		away = Vector2.UP
+	apply_pushback(away)
+
+
+func apply_pushback(direction: Vector2) -> void:
+	var away := direction.normalized()
 	if dash_active:
 		var completed_dash_duration := current_dash_duration - maxf(dash_time_remaining, 0.0)
 		dash_active = false

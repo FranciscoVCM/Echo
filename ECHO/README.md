@@ -4,7 +4,9 @@ A 2D top-down blob exploration game built with Godot 4.6.2.
 
 ## Run
 
-Open the project in Godot and press **F5** to start from the title screen. Choose **Demo** to enter the closed interaction showcase. Press **R** there to reset the whole demo. Campaign options are hidden while the demo is being prepared.
+Open the project in Godot and press **F5**. Choose **New Game** to start the campaign or **Continue** to load a save. **Demo** opens the standalone showcase, which you can reset with **R**.
+
+The Clearing uses the demo's nine encounters. Helping its blobs opens the path north to the Spring, where the camera reveals the connected world and K is already waiting. The three sense areas can be visited in any order. Each guardian's challenge is available on arrival. Vassal B guards Echo Valley and restores cyan. M guards the Forest of Touch with coloured waves that a matching Ping can deflect. Y's sparks are in the Caves of Sight. After helping all three, press **Enter** near K to talk and see the ending. The amount of colour restored still depends on how many blobs you helped.
 
 ## Controls
 
@@ -80,7 +82,7 @@ The slow-approach blob is never explained: a "Hold Shift to move gently" hint ap
 
 Blob voices use the same samples as the player's Ping (same octave and timbre), so a blob's note can be compared with yours by ear, also on laptop speakers without headphones. Blob replies to a Ping wait 0.8 s, until your own note has faded, and blob voices are louder than before (`voice_volume_db` −8 dB, softer distance fall-off).
 
-## Playtest logging (demo)
+## Playtest logging
 
 One CSV per run in `user://playtest_logs/PlayTestAt_YYYYMMDDHHMMSS.csv` (F10 ends a run, Ctrl+F10 opens the folder). Besides the original events, the demo logs:
 

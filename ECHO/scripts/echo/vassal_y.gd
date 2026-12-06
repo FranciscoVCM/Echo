@@ -42,15 +42,6 @@ func wake() -> void:
 
 
 
-## Said by K when you first come close to this vassal after it woke up.
-func meet_lines() -> Array:
-	return [
-		["Y", "(Uma luz fraca treme... e foge quando te aproximas.)"],
-		["K", "Esta vassala tem vergonha de ser vista sem a sua luz. Foge sempre que chegas perto."],
-		["K", "A luz dela partiu-se em três faíscas, escondidas aqui no escuro. Só um ping as revela. Ajuda-as, e elas voltam para ela."],
-	]
-
-
 func light_radius() -> float:
 	if completed:
 		return 520.0
@@ -94,12 +85,9 @@ func _on_spark_freed(blob: EchoBlob) -> void:
 	if sparks_returned >= spark_positions.size():
 		_flee_target = Vector2.INF
 		start_note(2)
-		world.say([
-			["Y", "...Já não preciso de me esconder."],
-			["Y", "Chama-me pela minha cor. A cor da luz."],
-		], "Y")
+		world.hud.show_message("Y's light is back. Ping with her colour.", 5.0)
 	else:
-		world.say([["Y", "(A luz cresce um pouco: %d de 3.)" % sparks_returned]], "Y")
+		world.hud.show_message("Sparks returned to Y: %d of %d." % [sparks_returned, spark_positions.size()], 3.0)
 
 
 func _on_mode_completed(_mode: int) -> void:

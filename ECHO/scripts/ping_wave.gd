@@ -143,6 +143,10 @@ func is_propagating() -> bool:
 	return not _range_finished
 
 
+func travel_radius() -> float:
+	return _radius
+
+
 func get_charge() -> float:
 	return _charge
 

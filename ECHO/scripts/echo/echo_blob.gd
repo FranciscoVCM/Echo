@@ -297,6 +297,7 @@ func _process_nervous(delta: float) -> void:
 		_flee_target = global_position + (global_position - player.global_position).normalized() * 170.0
 		play_interaction_feedback("negative", 0.8)
 		_add_stat("scares")
+		_log_fled("moved_too_fast")
 		_play_voice(note, -6.0)
 		return
 	if distance < 125.0 and speed <= threshold and _tension < 0.35:
@@ -340,6 +341,7 @@ func _physics_cautious(delta: float) -> void:
 		_jolt = 0.6
 		_play_voice(note, -8.0)
 		_add_stat("scares")
+		_log_fled("rushed_at")
 	if _fleeing:
 		_move_toward_target(delta, 200.0)
 
@@ -455,12 +457,18 @@ func receive_ping_wave(wave: PingWave) -> void:
 		var logged_interaction_id := group.interaction_id if group != null else _effective_interaction_id()
 		var logger := get_node_or_null("/root/PlaytestLogger")
 		if logger != null:
-			logger.call("record_event", "pingheard", {
+			var heard := {
 				"npc_id": _playtest_npc_id(),
 				"interaction_id": logged_interaction_id,
 				"tones": tone_names,
 				"charge_percent": wave.get_charge() * 100.0,
-			})
+			}
+			# Note-based needs: which note the blob asks for and whether the Ping carried it.
+			if state != State.FREED and _wants_specific_note():
+				heard["expected_note"] = EchoNotes.name_for(_expected_note())
+				heard["used_note"] = PingEmitter.tone_name_for_index(wave.get_tone_indices()[0]) if not wave.get_tone_indices().is_empty() else ""
+				heard["correct_note"] = wave.carries_pitch_class(_expected_note())
+			logger.call("record_event", "pingheard", heard)
 		if state != State.FREED:
 			if group != null:
 				group.begin_interaction_tracking()
@@ -529,6 +537,7 @@ func _on_lost_ping(wave: PingWave, matched: bool) -> void:
 		_flee_target = global_position + (global_position - wave.global_position).normalized() * 90.0
 		play_interaction_feedback("negative", 0.9)
 		_add_stat("scares")
+		_log_fled("ping_too_strong")
 		_play_voice(note, -6.0)
 		return
 	if not _accepts_ping_progress_from(wave):
@@ -775,6 +784,7 @@ func _start_frightened_flee(approach_direction: Vector2) -> void:
 		away = away.normalized()
 	_fleeing = true
 	_flee_target = global_position + away * 120.0
+	_log_fled("touched")
 	_scared = 1.0
 	_hit_flash = 1.0
 	_jolt = maxf(_jolt, 0.8)
@@ -962,6 +972,27 @@ func _play_voice(degree: int, volume_offset_db: float) -> void:
 func _set_emote(text: String, duration: float) -> void:
 	_emote = text
 	_emote_time = duration
+
+
+## True when helping this blob depends on hearing one particular note (not on following,
+## guiding or dashing, which custom interactions handle).
+func _wants_specific_note() -> bool:
+	if need == Need.PUSH:
+		return false
+	var custom := get_node_or_null("Interaction")
+	return custom == null
+
+
+## Playtest log: the blob ran away (too fast, too loud, touched...).
+func _log_fled(reason: String) -> void:
+	var logger := get_node_or_null("/root/PlaytestLogger")
+	if logger == null or not bool(logger.call("is_session_active")):
+		return
+	logger.call("record_event", "blob_fled", {
+		"npc_id": _playtest_npc_id(),
+		"interaction_id": group.interaction_id if group != null else _effective_interaction_id(),
+		"reason": reason,
+	})
 
 
 func _add_stat(key: String) -> void:

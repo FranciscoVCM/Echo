@@ -18,6 +18,7 @@ const DEFINITIONS := [
 	{"id": "dash_current", "scope": "blob", "implementation": "BlobDashCurrentInteraction"},
 	{"id": "long_ping", "scope": "blob", "implementation": "BlobLongPingInteraction"},
 	{"id": "same_wave_angle", "scope": "group", "implementation": "EchoBlobGroup.SAME_WAVE"},
+	{"id": "calm_approach", "scope": "blob", "implementation": "EchoBlob.Need.NERVOUS"},
 ]
 
 
@@ -31,6 +32,10 @@ static func attach_to_blob(blob: EchoBlob, interaction_id: String, configuration
 	match interaction_id:
 		"frightened_blob":
 			blob.need = EchoBlob.Need.GENTLE
+			_set_blob_values(blob, configuration)
+			return null
+		"calm_approach":
+			blob.need = EchoBlob.Need.NERVOUS
 			_set_blob_values(blob, configuration)
 			return null
 		"three_notes":

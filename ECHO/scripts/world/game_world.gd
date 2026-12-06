@@ -169,6 +169,7 @@ func _ready() -> void:
 		demo_content.set("player", player)
 		demo_content.set("currents", currents)
 		demo_content.connect("all_interactions_completed", _on_demo_interactions_completed)
+		demo_content.connect("vassal_freed", _on_demo_vassal_freed)
 		add_child(demo_content)
 		demo_content.call("build")
 		fov.set_world_segments(geometry.segments, geometry.get_vision_rock_polygons(), geometry.outer_loops)
@@ -237,7 +238,16 @@ func _on_playtest_session_status(message: String, _active: bool, _run_number: in
 		hud.show_message(message, 6.0)
 
 
+## Every blob interaction of the demo is solved: the whole world gets its colour back.
+## (The demo itself ends when vassal B is freed.)
 func _on_demo_interactions_completed() -> void:
+	if not demo_mode:
+		return
+	hud.show_message("Every blob has been heard.", 4.0)
+
+
+## Vassal B is freed: end of the demo. If some blobs are still waiting, say so.
+func _on_demo_vassal_freed(all_done: bool) -> void:
 	if not demo_mode:
 		return
 	_debug_chords_enabled = true
@@ -245,6 +255,12 @@ func _on_demo_interactions_completed() -> void:
 	player.controls_enabled = false
 	emitter.input_enabled = false
 	var end_card := DEMO_END_CARD_SCRIPT.new() as CanvasLayer
+	var message := "End of Demo. Thank you for playing our game! You have unlocked chord mode."
+	if not all_done:
+		message += "
+
+Some blobs are still waiting to be heard... You can keep exploring."
+	end_card.set("message", message)
 	end_card.connect("continue_pressed", _on_demo_end_continue_pressed)
 	add_child(end_card)
 	get_tree().paused = true

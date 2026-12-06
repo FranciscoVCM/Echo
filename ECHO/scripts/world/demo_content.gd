@@ -3,10 +3,17 @@ extends Node2D
 ## Builds the standalone interaction showcase without touching story progress.
 
 signal all_interactions_completed
+## Vassal B was freed: the demo ends. `all_done` = every other interaction is solved too.
+signal vassal_freed(all_done: bool)
 
 const EXTRUDED_OBSTACLE_SCRIPT: Script = preload("res://scripts/world/extruded_world_obstacle.gd")
 const INVITATION_FLOWER_TEXTURE: Texture2D = preload("res://assets/images/demo_flower.png")
-const DEMO_INTERACTION_COUNT := 8
+const DEMO_INTERACTION_COUNT := 9
+## The slow-approach blob: no tutorial, a hint only after it rolled away a few times
+## (or after a while near it without success).
+const CALM_HINT_AFTER_FLEES := 2
+const CALM_HINT_AFTER_SECONDS := 25.0
+const CALM_HINT_RADIUS := 420.0
 const DASH_CURRENT_HINT_POSITION := Vector2(2193.0, 1352.0)
 const DASH_CURRENT_HINT_RADIUS := 150.0
 const DASH_CURRENT_HINT_DELAY := 7.0
@@ -31,9 +38,19 @@ var _dash_current_crossed := false
 
 var freed_blobs: int = 0
 var total_blobs: int = 0
+var vassal_b: VassalB
+
+var _calm_blob: EchoBlob
+var _calm_was_fleeing := false
+var _calm_flees := 0
+var _calm_near_time := 0.0
+var _calm_hint_label: Label
+var _calm_hint_shown := false
 
 
 func _process(delta: float) -> void:
+	if _built and is_instance_valid(player):
+		_update_calm_hint(delta)
 	if not _built or _dash_current_crossed or not is_instance_valid(player):
 		return
 	if is_instance_valid(_dash_current_interaction) and _dash_current_interaction.progress_done > 0:
@@ -90,6 +107,8 @@ func build() -> void:
 	_spawn_dash_current()
 	_spawn_long_ping_blob()
 	_spawn_same_wave_angle()
+	_spawn_calm_approach()
+	_spawn_vassal_b()
 	register_blob_signals()
 	queue_redraw()
 
@@ -230,7 +249,7 @@ func _create_dash_current_hint() -> void:
 	_dash_hint_canvas.layer = 100
 	add_child(_dash_hint_canvas)
 	_dash_hint_label = Label.new()
-	_dash_hint_label.text = "Press Spacebar to pierce the air"
+	_dash_hint_label.text = "Hold Spacebar to pierce the air"
 	_dash_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_dash_hint_label.set_anchors_preset(Control.PRESET_CENTER)
 	_dash_hint_label.position = Vector2(-270.0, 45.0)
@@ -277,6 +296,90 @@ func _spawn_same_wave_angle() -> void:
 		group.draw_links = true
 		_track_group_completion(blobs, "same_wave_angle")
 	_add_label(Vector2(-65.0, -330.0), "08 · ONE PING, THREE BLOBS")
+
+func _spawn_calm_approach() -> void:
+	var markers: Dictionary = geometry.region_data("demo")["markers"]
+	_calm_blob = _make_blob(markers["calm_approach"], 2, "NOTE", 28.0, {
+		"singer": true,
+		"call_interval": 6.0,
+		"interaction_id": "calm_approach",
+	})
+	_calm_hint_label = _make_hint_label("CalmApproachHint", "Hold Shift to move gently")
+	_add_label(markers["calm_approach"] + Vector2(0.0, -150.0), "09 · SLOW STEPS")
+
+
+func _update_calm_hint(delta: float) -> void:
+	if not is_instance_valid(_calm_blob) or _calm_blob.state == EchoBlob.State.FREED:
+		if _calm_hint_shown:
+			_fade_hint(_calm_hint_label, false)
+			_calm_hint_shown = false
+		return
+	var fleeing := bool(_calm_blob.get("_fleeing"))
+	if fleeing and not _calm_was_fleeing:
+		_calm_flees += 1
+	_calm_was_fleeing = fleeing
+	if player.global_position.distance_to(_calm_blob.global_position) <= CALM_HINT_RADIUS:
+		_calm_near_time += delta
+	if not _calm_hint_shown and (_calm_flees >= CALM_HINT_AFTER_FLEES or _calm_near_time >= CALM_HINT_AFTER_SECONDS):
+		_calm_hint_shown = true
+		_fade_hint(_calm_hint_label, true)
+		var logger := get_node_or_null("/root/PlaytestLogger")
+		if logger != null:
+			logger.call("record_event", "hint_shown", {"hint": "slow_walk", "flees": _calm_flees, "seconds_near": snappedf(_calm_near_time, 0.1)})
+
+
+func _make_hint_label(label_name: String, text: String) -> Label:
+	var canvas := CanvasLayer.new()
+	canvas.name = label_name + "Layer"
+	canvas.layer = 100
+	add_child(canvas)
+	var label := Label.new()
+	label.name = label_name
+	label.text = text
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.set_anchors_preset(Control.PRESET_CENTER)
+	label.position = Vector2(-270.0, 45.0)
+	label.size = Vector2(540.0, 40.0)
+	label.modulate.a = 0.0
+	label.visible = false
+	label.add_theme_font_size_override("font_size", 18)
+	canvas.add_child(label)
+	return label
+
+
+func _fade_hint(label: Label, show: bool) -> void:
+	if not is_instance_valid(label):
+		return
+	if show:
+		label.visible = true
+	var tween := create_tween()
+	tween.tween_property(label, "modulate:a", 1.0 if show else 0.0, 1.0 if show else 0.35)
+	if not show:
+		tween.tween_callback(func() -> void:
+			if is_instance_valid(label):
+				label.visible = false
+		)
+
+
+func _spawn_vassal_b() -> void:
+	var markers: Dictionary = geometry.region_data("demo")["markers"]
+	vassal_b = VassalB.new()
+	vassal_b.name = "VassalB"
+	vassal_b.position = markers["vassal_b"]
+	vassal_b.player = player
+	vassal_b.emitter = player.get_node_or_null("PingEmitter") as PingEmitter
+	creatures.add_child(vassal_b)
+	vassal_b.freed.connect(_on_vassal_b_freed)
+	total_blobs += 1
+	_add_label(markers["vassal_b"] + Vector2(0.0, -330.0), "VASSAL B · REPEAT THE SONG")
+
+
+func _on_vassal_b_freed(_vassal: VassalB) -> void:
+	_record_freed_blob()
+	await get_tree().create_timer(3.2).timeout
+	if is_inside_tree():
+		vassal_freed.emit(are_all_interactions_completed())
+
 
 func _make_blob(at: Vector2, note: int, need: String, radius: float, extras: Dictionary = {}) -> EchoBlob:
 	var data := {
@@ -408,7 +511,9 @@ func _on_blob_group_resolved(_group: EchoBlobGroup) -> void:
 
 func _record_freed_blob() -> void:
 	freed_blobs += 1
-	print("Liberated blobs: ", freed_blobs)
+	var particles := get_tree().get_first_node_in_group("ambient_particles")
+	if particles != null and total_blobs > 0:
+		particles.call("set_progress", float(freed_blobs) / float(total_blobs))
 
 
 

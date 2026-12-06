@@ -2,6 +2,9 @@ class_name DemoLayout
 extends RefCounted
 ## A compact, connected showcase map for the demo interactions.
 
+## Vassal B's hall lies south of the dark caves.
+const VASSAL_B_CENTER := Vector2(-1420.0, 2850.0)
+
 static func regions() -> Array:
 	return [main_areas(), spawn()]
 
@@ -24,6 +27,10 @@ static func main_areas() -> Dictionary:
 			[Vector2(-720.0, 1570.0), 140.0, 150.0, 0.12, 3115],
 			[Vector2(1275.0, 0.0), 300.0, 220.0, 0.12, 3107],
 			[Vector2(1250.0, 1080.0), 760.0, 530.0, 0.14, 3108],
+			# West nook: the blob that only lets you near if you come slowly (Shift).
+			[Vector2(-1520.0, 0.0), 310.0, 250.0, 0.13, 3161],
+			# Vassal B's hall, south of the dark caves (reached through them).
+			[VASSAL_B_CENTER, 860.0, 600.0, 0.10, 3160],
 		],
 		"corridors": [
 			[[Vector2(-660.0, -500.0), Vector2(-810.0, -600.0)], 190.0],
@@ -36,6 +43,8 @@ static func main_areas() -> Dictionary:
 			[[Vector2(450.0, 0.0), Vector2(710.0, 0.0), Vector2(1000.0, 0.0)], 180.0],
 			[[Vector2(1250.0, 480.0), Vector2(1250.0, 700.0)], 200.0],
 			[[Vector2(670.0, 450.0), Vector2(900.0, 730.0)], 190.0],
+			[[Vector2(-860.0, 20.0), Vector2(-1050.0, -10.0), Vector2(-1250.0, 10.0)], 170.0],
+			[[Vector2(-1360.0, 1880.0), Vector2(-1420.0, 2010.0), Vector2(-1390.0, 2160.0), Vector2(-1400.0, 2260.0)], 180.0],
 
 		],
 		"rocks": [
@@ -58,6 +67,12 @@ static func main_areas() -> Dictionary:
 			[Vector2(-1790.0, 1400.0), 42.0, 3138],
 
 			[Vector2(150.0, 500.0), 42.0, 3140],
+			# Hall of vassal B: a few boulders near the walls, the middle stays open.
+			[VASSAL_B_CENTER + Vector2(-620.0, -150.0), 70.0, 3162],
+			[VASSAL_B_CENTER + Vector2(560.0, 260.0), 84.0, 3163],
+			[VASSAL_B_CENTER + Vector2(380.0, -380.0), 56.0, 3164],
+			[VASSAL_B_CENTER + Vector2(-450.0, 380.0), 60.0, 3165],
+			[Vector2(-1640.0, -110.0), 40.0, 3166],
 		],
 		"ridges": [
 			# Short contour pairs frame the demo's current barrier and note alcove.
@@ -78,6 +93,8 @@ static func main_areas() -> Dictionary:
 			"dash": Vector2(1275.0, 0.0),
 			"long_ping": Vector2(1250.0, 1080.0),
 			"same_wave_angle": Vector2(-65.0, -330.0),
+			"calm_approach": Vector2(-1560.0, 40.0),
+			"vassal_b": VASSAL_B_CENTER,
 		},
 	}
 

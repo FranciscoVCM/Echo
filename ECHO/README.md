@@ -66,7 +66,7 @@ Current interaction IDs:
 
 ## Vassal B (end of the demo)
 
-South of the dark caves is Vassal B's hall (`VassalB`, `scripts/echo/vassal_b.gd`). Seven note crystals (`NoteCrystal`, one per colour; both Cs count as C) circle close around it like a ring of gems. The crystal sprite is recoloured per note by `resources/crystal_tint.gdshader`.
+South of the dark caves is Vassal B's hall (`VassalB`, `scripts/echo/vassal_b.gd`). Seven note crystals (`NoteCrystal`, one per colour; both Cs count as C) circle close around it like a ring of gems. Each note uses its own frame in `assets/images/crystal.png`.
 
 - Ping B and it sings a melody, lighting each crystal as it sings. Then a 2 s pause (a closing ring around B), then it's your turn (a soft pulse). No pinging while it sings or during the pause.
 - Repeat the melody by pinging the crystals' notes in order. A Ping reaches every crystal (and B), but only the crystal of the awaited note lights up, and only if the Ping carries that note (a chord containing it counts).

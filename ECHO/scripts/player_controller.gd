@@ -89,6 +89,7 @@ var current_dash_duration := 0.16
 var current_dash_speed := 850.0
 var dash_sequence := 0
 var dash_origin_position := Vector2.ZERO
+var dash_barrier_zone: CurrentZone
 
 var _last_direction := Vector2.DOWN
 var _dash_charge_time := 0.0
@@ -225,6 +226,9 @@ func _physics_process(delta: float) -> void:
 
 	# Keep pre-slide velocity so camera and body feedback use the actual impact speed.
 	var incoming_velocity := velocity
+	if is_instance_valid(dash_barrier_zone):
+		var can_cross := dash_active and dash_charge >= dash_barrier_zone.minimum_dash_charge_to_pass
+		set_collision_mask_value(CurrentZone.DASH_BARRIER_LAYER, not can_cross)
 	# CharacterBody2D continues to resolve collisions during a dash.
 	move_and_slide()
 	_register_collision_impacts(incoming_velocity)

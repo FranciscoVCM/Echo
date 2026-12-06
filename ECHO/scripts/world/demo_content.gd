@@ -35,6 +35,7 @@ var _dash_hint_label: Label
 var _dash_hint_elapsed := 0.0
 var _dash_hint_shown := false
 var _dash_current_crossed := false
+var _dash_hint_tween: Tween
 
 var freed_blobs: int = 0
 var total_blobs: int = 0
@@ -64,6 +65,7 @@ func _process(delta: float) -> void:
 			_show_dash_current_hint()
 	else:
 		_dash_hint_elapsed = 0.0
+		_hide_dash_current_hint()
 
 
 func _show_dash_current_hint() -> void:
@@ -71,19 +73,20 @@ func _show_dash_current_hint() -> void:
 		return
 	_dash_hint_shown = true
 	_dash_hint_label.visible = true
-	var tween := create_tween()
-	tween.tween_property(_dash_hint_label, "modulate:a", 1.0, 1.0)
+	if _dash_hint_tween != null:
+		_dash_hint_tween.kill()
+	_dash_hint_tween = create_tween()
+	_dash_hint_tween.tween_property(_dash_hint_label, "modulate:a", 1.0, 1.0)
 
 
 func _hide_dash_current_hint() -> void:
 	if not is_instance_valid(_dash_hint_label) or not _dash_hint_shown:
 		return
-	var tween := create_tween()
-	tween.tween_property(_dash_hint_label, "modulate:a", 0.0, 0.35)
-	tween.tween_callback(func() -> void:
-		if is_instance_valid(_dash_hint_label):
-			_dash_hint_label.visible = false
-)
+	_dash_hint_shown = false
+	_dash_hint_tween.kill()
+	_dash_hint_tween = create_tween()
+	_dash_hint_tween.tween_property(_dash_hint_label, "modulate:a", 0.0, 0.35)
+	_dash_hint_tween.tween_callback(_dash_hint_label.hide)
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_L:
@@ -227,6 +230,8 @@ func _spawn_dash_current() -> void:
 	var zone := currents[0]
 	zone.bidirectional = true
 	zone.minimum_dash_charge_to_pass = 0.75
+	zone.add_dash_barrier()
+	player.dash_barrier_zone = zone
 	var flow := zone.direction.normalized()
 	var start := zone.global_position - flow * 200.0
 	var finish := zone.global_position + flow * 200.0

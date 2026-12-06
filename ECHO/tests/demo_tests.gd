@@ -31,6 +31,7 @@ func _ready() -> void:
 	_emitter.input_enabled = true
 	await _frames(2)
 	await _test_layout()
+	await _test_dash_current()
 	await _test_follow_logging()
 	await _test_calm_approach()
 	await _test_blob_reply_audio()
@@ -99,6 +100,50 @@ func _test_layout() -> void:
 	_check("dash hint says Hold", _content.get("_dash_hint_label").text.begins_with("Hold Spacebar"))
 	var hud: EchoHud = _world.get("hud")
 	_check("controls help does not mention chords before they unlock", not hud.chords_available)
+
+
+func _test_dash_current() -> void:
+	print("demo dash current")
+	var zone: CurrentZone = _content.currents[0]
+	var interaction: BlobDashCurrentInteraction = _content.get("_dash_current_interaction")
+	var hint: Label = _content.get("_dash_hint_label")
+	_teleport(DemoContent.DASH_CURRENT_HINT_POSITION)
+	await _wait(DemoContent.DASH_CURRENT_HINT_DELAY + 1.1)
+	_check("dash hint appears near the current", hint.visible and hint.modulate.a > 0.9)
+	_teleport(Vector2.ZERO)
+	await _wait(0.5)
+	_check("dash hint fades when leaving without crossing", not hint.visible)
+
+	var center := zone.global_position
+	var bank := zone.direction
+	var lane_offset := bank.orthogonal() * -48.0
+	_teleport(center + lane_offset + bank * 32.0)
+	Input.action_press("echo_left")
+	Input.action_press("echo_up")
+	Input.action_press("echo_dash")
+	await _frames(4)
+	Input.action_release("echo_dash")
+	await _wait(1.25)
+	Input.action_release("echo_up")
+	Input.action_release("echo_left")
+	_check("a short dash followed by running stays on the starting bank",
+		(_player.global_position - center).dot(bank) > 0.0 and interaction.progress_done == 0.0)
+
+	_teleport(center + lane_offset + bank * 96.0)
+	await _wait(0.3)
+	Input.action_press("echo_dash")
+	await _wait(_player.max_dash_charge_time + 0.1)
+	Input.action_press("echo_left")
+	Input.action_press("echo_up")
+	Input.action_release("echo_dash")
+	await _wait(0.7)
+	Input.action_release("echo_up")
+	Input.action_release("echo_left")
+	_check("a charged dash crosses the current and earns progress",
+		(_player.global_position - center).dot(bank) < -zone.size.y * 0.5 and interaction.progress_done > 0.0)
+	_teleport(DemoContent.DASH_CURRENT_HINT_POSITION)
+	await _wait(DemoContent.DASH_CURRENT_HINT_DELAY + 0.5)
+	_check("dash hint stays hidden after a charged crossing", not hint.visible)
 
 
 func _test_follow_logging() -> void:

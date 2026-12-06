@@ -19,7 +19,7 @@ const MELODIES: Array = [[1, 4, 3], [1, 4, 3, 2], [1, 4, 3, 2, 5]]  # D G F / D 
 const CRYSTAL_COUNT := 7
 ## The crystals circle on a tilted ring (wider than tall, seen from above), close to B, so
 ## any Ping that reaches B reaches them too.
-const ORBIT_RADIUS := Vector2(150.0, 82.0)
+const ORBIT_RADIUS := Vector2(168.0, 92.0)
 const ORBIT_SPEED := 0.75  # rad/s
 const NOTE_INTERVAL := 0.85
 const FIRST_NOTE_DELAY := 0.7

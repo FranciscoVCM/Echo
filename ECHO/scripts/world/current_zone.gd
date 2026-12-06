@@ -4,6 +4,8 @@ extends Node2D
 ## faster than they can walk, so going against it needs a sufficiently charged DASH. Going with it is easy, so
 ## it can never trap anyone. Pings and vision pass through.
 
+const DASH_BARRIER_LAYER := 6
+
 @export var size := Vector2(220, 140)  ## x: across the passage, y: thickness to cross
 @export var direction := Vector2.UP  ## where it pushes
 @export var strength := 360.0
@@ -24,6 +26,21 @@ func contains(point: Vector2) -> bool:
 	return absf(local.x) <= size.x * 0.5 and absf(local.y) <= size.y * 0.5
 
 
+## Blocks movement through the middle of a charge-gated passage, including post-dash glide.
+func add_dash_barrier() -> void:
+	var barrier := StaticBody2D.new()
+	barrier.collision_layer = 0
+	barrier.set_collision_layer_value(DASH_BARRIER_LAYER, true)
+	barrier.collision_mask = 0
+	var segment := SegmentShape2D.new()
+	segment.a = Vector2(-size.x * 0.5, 0.0)
+	segment.b = Vector2(size.x * 0.5, 0.0)
+	var collision := CollisionShape2D.new()
+	collision.shape = segment
+	barrier.add_child(collision)
+	add_child(barrier)
+
+
 ## Applies the current to the player. Only a sufficiently charged dash passes through.
 func push(player: PlayerController, delta: float) -> void:
 	push_body(player, player.dash_active, delta, player.dash_charge)
@@ -36,7 +53,7 @@ func push_body(body: CharacterBody2D, is_dashing: bool, delta: float, dash_charg
 	if is_dashing:
 		if dash_charge >= minimum_dash_charge_to_pass:
 			return
-		if body is PlayerController:
+		if not bidirectional and body is PlayerController:
 			var player := body as PlayerController
 			var block_direction := -player.dash_direction.normalized()
 			var block_speed := maxf(strength, player.current_dash_speed * undercharged_dash_resistance)

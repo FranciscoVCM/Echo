@@ -5,8 +5,8 @@ extends Node2D
 ## it shimmer. It never blocks movement or Pings.
 
 const TEXTURE: Texture2D = preload("res://assets/images/crystal.png")
-const TINT_SHADER: Shader = preload("res://resources/crystal_tint.gdshader")
 const HEIGHT := 84.0
+const TIP_OFFSET_X := 22.0
 
 signal pinged(crystal: NoteCrystal, wave: PingWave)
 
@@ -18,7 +18,6 @@ var _flash := 0.0
 var _error := 0.0
 var _time := 0.0
 var _sprite: Sprite2D
-var _material: ShaderMaterial
 var _voice: AudioStreamPlayer2D
 var _fov_visible := true
 
@@ -27,16 +26,14 @@ func _ready() -> void:
 	add_to_group("ping_blobs")
 	color = color_for_tone(tone_index)
 	_time = tone_index * 0.7
-	_material = ShaderMaterial.new()
-	_material.shader = TINT_SHADER
-	_material.set_shader_parameter("tint", color)
 	_sprite = Sprite2D.new()
 	_sprite.texture = TEXTURE
-	_sprite.material = _material
+	_sprite.hframes = EchoNotes.NOTE_COUNT
+	_sprite.frame = EchoNotes.pitch_class(tone_index)
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	var size_scale := HEIGHT / float(TEXTURE.get_height())
 	_sprite.scale = Vector2.ONE * size_scale
-	_sprite.offset = Vector2(0.0, -TEXTURE.get_height() * 0.5)
+	_sprite.offset = Vector2(TIP_OFFSET_X, -TEXTURE.get_height() * 0.5)
 	add_child(_sprite)
 	_voice = AudioStreamPlayer2D.new()
 	_voice.stream = load(PingEmitter.NOTE_SAMPLE_PATHS[tone_index]) as AudioStream
@@ -102,29 +99,10 @@ func _process(delta: float) -> void:
 	_sprite.position = Vector2(shake, -18.0 + hover)
 	_apply_look()
 	visible = _fov_visible or lit or _flash > 0.05
-	queue_redraw()
 
 
 func _apply_look() -> void:
-	if _material == null:
+	if _sprite == null:
 		return
-	var brightness := 1.1 if lit else 0.78
-	var sat := 1.0 if lit else 0.7
-	_material.set_shader_parameter("saturation", lerpf(sat, 1.0, _flash) * (1.0 - 0.6 * _error))
-	_material.set_shader_parameter("value", lerpf(brightness, 1.25, _flash))
-	_material.set_shader_parameter("glow", maxf(_flash * 0.8, 0.25 if lit else 0.0))
-
-
-func _draw() -> void:
-	# A soft halo under the crystal, stronger when lit or ringing.
-	var strength := maxf(0.35 if lit else 0.08, _flash)
-	var center := Vector2(0.0, -HEIGHT * 0.45 - 18.0)
-	draw_circle(center, 40.0 + 14.0 * _flash, Color(color, 0.10 * strength))
-	draw_circle(center, 24.0 + 8.0 * _flash, Color(color, 0.16 * strength))
-	if _error > 0.0:
-		draw_circle(center, 34.0, Color(1.0, 0.15, 0.15, 0.35 * _error))
-	if lit:
-		# A small lit ring on the ground under the tip (flattened, seen from above).
-		draw_set_transform(Vector2(0.0, -12.0), 0.0, Vector2(1.0, 0.4))
-		draw_arc(Vector2.ZERO, 16.0, 0.0, TAU, 32, Color(color.lightened(0.3), 0.6), 2.5, true)
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var brightness := lerpf(1.05 if lit else 0.72, 1.22, _flash)
+	_sprite.modulate = Color(brightness, brightness, brightness).lerp(Color(1.25, 0.45, 0.45), _error)

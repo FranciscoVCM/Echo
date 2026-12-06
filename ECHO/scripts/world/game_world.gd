@@ -775,6 +775,9 @@ func _apply_tone() -> void:
 func _toggle_chord() -> void:
 	var pc := EchoNotes.pitch_class(emitter.ping_tone_index)
 	if not _debug_chords_enabled and _game.unlocked_chords().is_empty():
+		if demo_mode:
+			# Q did nothing before, which read as a bug. Say it is locked, not how to unlock it.
+			hud.show_message("Chord mode is still locked.", 2.0)
 		return
 	if not _debug_chords_enabled and not _game.is_chord_unlocked(pc):
 		var known: Array[String] = []

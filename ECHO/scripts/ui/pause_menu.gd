@@ -131,6 +131,13 @@ func _cancel_main_menu_confirmation() -> void:
 
 func _return_to_main_menu() -> void:
 	get_tree().paused = false
+	var world := get_tree().get_first_node_in_group("game_world")
+	if world != null and world.has_method("leave_demo_to_menu") and bool(world.get("demo_mode")):
+		# Demo: keep it as it is, so "Resume Demo" on the title screen picks it up again.
+		_cancel_main_menu_confirmation()
+		close()
+		world.call("leave_demo_to_menu")
+		return
 	get_tree().change_scene_to_file("res://scenes/ui/title_screen.tscn")
 
 

@@ -44,7 +44,12 @@ func _ready() -> void:
 	new_button.visible = false
 	new_button.focus_mode = Control.FOCUS_NONE
 	column.add_child(new_button)
-	var demo_button := UiStyle.button("Demo")
+	var resume_button: Button = null
+	if game.suspended_demo != null and is_instance_valid(game.suspended_demo):
+		resume_button = UiStyle.button("Resume Demo")
+		resume_button.pressed.connect(_resume_demo)
+		column.add_child(resume_button)
+	var demo_button := UiStyle.button("Restart Demo" if resume_button != null else "Demo")
 	demo_button.pressed.connect(_open_demo)
 	column.add_child(demo_button)
 	var options := UiStyle.button("Options")
@@ -53,7 +58,7 @@ func _ready() -> void:
 	var quit := UiStyle.button("Quit")
 	quit.pressed.connect(func() -> void: get_tree().quit())
 	column.add_child(quit)
-	demo_button.grab_focus.call_deferred()
+	(resume_button if resume_button != null else demo_button).grab_focus.call_deferred()
 
 	# TEST shortcuts (will not exist in the final game).
 	var test_box := VBoxContainer.new()
@@ -97,7 +102,21 @@ func _continue() -> void:
 func _open_demo() -> void:
 	var game := get_node("/root/Game")
 	game.test_mode = false
+	game.discard_suspended_demo()
 	get_tree().change_scene_to_file(DEMO_SCENE)
+
+
+## Back into the demo exactly where it was left.
+func _resume_demo() -> void:
+	var world: Node = get_node("/root/Game").take_suspended_demo()
+	if world == null:
+		_open_demo()
+		return
+	var tree := get_tree()
+	tree.root.add_child(world)
+	tree.current_scene = world
+	world.call("resume_demo_from_menu")
+	queue_free()
 
 
 func _test_skip_clearing() -> void:

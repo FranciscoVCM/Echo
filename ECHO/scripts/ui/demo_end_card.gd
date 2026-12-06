@@ -48,7 +48,7 @@ func _ready() -> void:
 	message_label.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0))
 	column.add_child(message_label)
 
-	var continue_button := UiStyle.button("Continue")
+	var continue_button := UiStyle.button("Keep playing")
 	continue_button.custom_minimum_size = Vector2(420.0, 48.0)
 	continue_button.pressed.connect(_continue_to_demo)
 	column.add_child(continue_button)
@@ -84,4 +84,11 @@ func _confirm_return_to_menu() -> void:
 
 func _return_to_menu() -> void:
 	get_tree().paused = false
+	var world := get_tree().get_first_node_in_group("game_world")
+	if world != null and world.has_method("leave_demo_to_menu") and bool(world.get("demo_mode")):
+		# Keep the demo as it is: the title screen can resume it.
+		continue_pressed.emit()
+		queue_free()
+		world.call("leave_demo_to_menu")
+		return
 	get_tree().change_scene_to_file("res://scenes/ui/title_screen.tscn")

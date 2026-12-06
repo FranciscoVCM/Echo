@@ -44,6 +44,7 @@ var _final_fragments: Array[EchoBlob] = []
 var _final_trio: EchoBlobGroup
 const DARK_PING_VISION_BONUS := 13.0
 var _pause_menu: CanvasLayer
+var _suspending := false
 var _demo_reset_confirmation: ConfirmationDialog
 var companion: KCompanion
 var currents: Array[CurrentZone] = []
@@ -87,6 +88,7 @@ func _ready() -> void:
 		ost_player.bus = "Music"
 		ost_player.volume_db = -11.7
 		ost_player.add_to_group("game_music_player")
+		ost_player.process_mode = Node.PROCESS_MODE_ALWAYS  # keeps playing under menus / end card
 		add_child(ost_player)
 		ost_player.play()
 	_creatures = Node2D.new()
@@ -225,8 +227,42 @@ func _ready() -> void:
 		hud.show_message(_region_title(geometry.region_at(player.global_position)), 3.0)
 
 
+## Demo only: back to the title screen without losing anything. The world is taken out of
+## the tree and kept by Game; the title screen offers "Resume Demo".
+func leave_demo_to_menu() -> void:
+	var tree := get_tree()
+	tree.paused = false
+	_suspending = true
+	_game.suspended_demo = self
+	var title := (load("res://scenes/ui/title_screen.tscn") as PackedScene).instantiate()
+	tree.root.add_child(title)
+	tree.current_scene = title
+	get_parent().remove_child(self)
+	_suspending = false
+
+
+## Comes back from the title screen exactly as it was left.
+func resume_demo_from_menu() -> void:
+	player.controls_enabled = true
+	if not _locked_by_vassal():
+		emitter.input_enabled = true
+
+
+func _locked_by_vassal() -> bool:
+	var vassal := get_tree().get_first_node_in_group("vassal_b")
+	return vassal != null and bool(vassal.get("_locked_input"))
+
+
+## A suspended demo that will never be resumed: close its playtest log and free it.
+func discard_suspended() -> void:
+	var playtest_logger := get_node_or_null("/root/PlaytestLogger")
+	if playtest_logger != null:
+		playtest_logger.call("end_session", false)
+	free()
+
+
 func _exit_tree() -> void:
-	if not demo_mode:
+	if not demo_mode or _suspending:
 		return
 	var playtest_logger := get_node_or_null("/root/PlaytestLogger")
 	if playtest_logger != null:
@@ -251,21 +287,25 @@ func _on_demo_interactions_completed() -> void:
 	hud.show_message("Every blob has been heard. You have unlocked chord mode: press Q.", 6.0)
 
 
-## Vassal B is freed: end of the demo. The card always invites you to keep exploring; it
-## reveals chord mode only if every blob was helped, otherwise it hints there is more.
+## Vassal B is freed: end of the demo. Chord mode unlocks now (if helping every blob hadn't
+## already unlocked it). The card always invites you to keep exploring; if some blobs are
+## still waiting it hints at it without saying so outright.
 func _on_demo_vassal_freed(all_done: bool) -> void:
 	if not demo_mode:
 		return
+	_debug_chords_enabled = true
+	_apply_tone()
 	player.controls_enabled = false
 	emitter.input_enabled = false
 	var end_card := DEMO_END_CARD_SCRIPT.new() as CanvasLayer
 	var message := "End of Demo. Thank you for playing our game!
+You have unlocked chord mode (Q).
 
 "
 	if all_done:
-		message += "Every blob has been heard, and you have unlocked chord mode (Q). Feel free to keep exploring."
+		message += "Every blob has been heard. Feel free to keep exploring."
 	else:
-		message += "Still, some voices out there have not been answered yet... Keep exploring: whoever listens to every one of them may find something new."
+		message += "Still, some voices out there have not been answered yet... Keep exploring."
 	end_card.set("message", message)
 	end_card.connect("continue_pressed", _on_demo_end_continue_pressed)
 	add_child(end_card)
@@ -276,8 +316,7 @@ func _on_demo_end_continue_pressed() -> void:
 	get_tree().paused = false
 	player.controls_enabled = true
 	emitter.input_enabled = true
-	if _debug_chords_enabled:
-		hud.show_message("Q for chord mode", 4.0)
+	hud.show_message("Q for chord mode", 4.0)
 
 
 func _key(action: String) -> String:
@@ -769,6 +808,7 @@ func _apply_tone() -> void:
 	for degree in extras:
 		colors.append(EchoNotes.color_for(degree))
 	emitter.chord_colors = colors
+	hud.chords_available = _debug_chords_enabled or not _game.unlocked_chords().is_empty()
 	hud.set_tone(tone, extras)
 
 

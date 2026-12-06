@@ -85,6 +85,8 @@ func _test_layout() -> void:
 	var vassal: VassalB = _content.vassal_b
 	_check("vassal B exists with its crystals", vassal != null and vassal.crystals.size() == VassalB.CRYSTAL_COUNT)
 	_check("dash hint says Hold", _content.get("_dash_hint_label").text.begins_with("Hold Spacebar"))
+	var hud: EchoHud = _world.get("hud")
+	_check("controls help does not mention chords before they unlock", not hud.chords_available)
 
 
 func _test_follow_logging() -> void:
@@ -211,13 +213,25 @@ func _test_vassal_b() -> void:
 	if card != null:
 		var message := str(card.get("message"))
 		_check("card invites to keep exploring", message.contains("Keep exploring") or message.contains("keep exploring"))
-		_check("card does not reveal chords yet (not every blob helped)", not message.contains("chord"))
+		_check("card hints that some blobs still wait", message.contains("not been answered"))
+		_check("card announces chord mode", message.contains("chord mode"))
+		var music := get_tree().get_first_node_in_group("game_music_player") as Node
+		_check("music keeps playing under the end card", music == null or music.process_mode == Node.PROCESS_MODE_ALWAYS)
 		card.call("_continue_to_demo")
 	await _frames(3)
-	_check("game resumes after Continue", not get_tree().paused and _player.controls_enabled)
-	_check("chords still locked", not bool(_world.get("_debug_chords_enabled")))
-	_world.call("_on_demo_interactions_completed")
-	_check("helping every blob afterwards unlocks chord mode", bool(_world.get("_debug_chords_enabled")))
+	_check("game resumes after Keep playing", not get_tree().paused and _player.controls_enabled)
+	_check("beating the boss unlocks chord mode", bool(_world.get("_debug_chords_enabled")))
+	var hud: EchoHud = _world.get("hud")
+	_check("controls help now mentions chords", hud.chords_available)
+	# Back to the menu and resume: nothing is lost.
+	_world.call("leave_demo_to_menu")
+	await _frames(3)
+	var title := get_tree().current_scene
+	_check("menu shown, demo kept aside", title != _world and not _world.is_inside_tree() and get_node("/root/Game").suspended_demo == _world)
+	title.call("_resume_demo")
+	await _frames(3)
+	_check("Resume Demo brings the same world back", _world.is_inside_tree() and get_tree().current_scene == _world)
+	_check("vassal B still freed after resuming", _content.vassal_b.is_freed() and _player.controls_enabled)
 
 
 func _test_blob_reply_audio() -> void:

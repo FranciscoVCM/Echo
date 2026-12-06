@@ -238,28 +238,34 @@ func _on_playtest_session_status(message: String, _active: bool, _run_number: in
 		hud.show_message(message, 6.0)
 
 
-## Every blob interaction of the demo is solved: the whole world gets its colour back.
-## (The demo itself ends when vassal B is freed.)
+## Every blob interaction of the demo is solved: the world gets its colour back and chord
+## mode unlocks. If vassal B is already free (the demo was "over"), this is the reveal.
 func _on_demo_interactions_completed() -> void:
 	if not demo_mode:
 		return
-	hud.show_message("Every blob has been heard.", 4.0)
+	var already_unlocked := _debug_chords_enabled
+	_debug_chords_enabled = true
+	_apply_tone()
+	if already_unlocked:
+		return
+	hud.show_message("Every blob has been heard. You have unlocked chord mode: press Q.", 6.0)
 
 
-## Vassal B is freed: end of the demo. If some blobs are still waiting, say so.
+## Vassal B is freed: end of the demo. The card always invites you to keep exploring; it
+## reveals chord mode only if every blob was helped, otherwise it hints there is more.
 func _on_demo_vassal_freed(all_done: bool) -> void:
 	if not demo_mode:
 		return
-	_debug_chords_enabled = true
-	_apply_tone()
 	player.controls_enabled = false
 	emitter.input_enabled = false
 	var end_card := DEMO_END_CARD_SCRIPT.new() as CanvasLayer
-	var message := "End of Demo. Thank you for playing our game! You have unlocked chord mode."
-	if not all_done:
-		message += "
+	var message := "End of Demo. Thank you for playing our game!
 
-Some blobs are still waiting to be heard... You can keep exploring."
+"
+	if all_done:
+		message += "Every blob has been heard, and you have unlocked chord mode (Q). Feel free to keep exploring."
+	else:
+		message += "Still, some voices out there have not been answered yet... Keep exploring: whoever listens to every one of them may find something new."
 	end_card.set("message", message)
 	end_card.connect("continue_pressed", _on_demo_end_continue_pressed)
 	add_child(end_card)
@@ -270,7 +276,8 @@ func _on_demo_end_continue_pressed() -> void:
 	get_tree().paused = false
 	player.controls_enabled = true
 	emitter.input_enabled = true
-	hud.show_message("Q for chord mode", 4.0)
+	if _debug_chords_enabled:
+		hud.show_message("Q for chord mode", 4.0)
 
 
 func _key(action: String) -> String:

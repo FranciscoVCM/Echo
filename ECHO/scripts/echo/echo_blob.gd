@@ -86,7 +86,7 @@ var dash_sequence := 0
 
 @export_category("Voice")
 @export_range(2.0, 30.0, 0.5) var call_interval := 7.0
-@export_range(-40.0, 6.0, 1.0) var voice_volume_db := -19.0
+@export_range(-40.0, 6.0, 1.0) var voice_volume_db := -8.0
 @export_range(80.0, 600.0, 10.0) var answer_range := 260.0
 
 @export_category("Patience")
@@ -162,6 +162,10 @@ var _patience_lunge_strength := 0.0
 var _recent_relay_chains: Dictionary = {}
 var _relay_memory_cleanup_remaining := 0.0
 var _voice: AudioStreamPlayer2D
+var _reply_pending := false
+## Blobs answer this long after a Ping reaches them: the player's note (a ~1 s sample) has
+## mostly faded by then, so the answer is heard on its own, even on laptop speakers.
+const ANSWER_DELAY := 0.8
 var _sing_queue: Array[int] = []
 var _sing_timer := 0.0
 var _dash_trail_intensity := 0.0
@@ -188,8 +192,8 @@ func _ready() -> void:
 	_patience_hit_limit = _roll_patience_hit_limit()
 	_voice = AudioStreamPlayer2D.new()
 	_voice.name = "Voice"
-	_voice.max_distance = 1100.0
-	_voice.attenuation = 1.6
+	_voice.max_distance = 1300.0
+	_voice.attenuation = 1.0
 	add_child(_voice)
 	_time = randf() * 10.0
 	_call_timer = randf_range(1.0, call_interval)
@@ -566,9 +570,9 @@ func _on_lost_ping(wave: PingWave, matched: bool) -> void:
 			_add_stat("wrong_notes")
 			if reset_melody_on_wrong_note:
 				_melody_step = 0
-				_play_voice(_expected_note_for(0), 0.0)
+				_play_voice_later(_expected_note_for(0), 0.0)
 				return
-			_play_voice(_expected_note(), 0.0)
+			_play_voice_later(_expected_note(), 0.0)
 		else:
 			_answer(wave)
 		return
@@ -705,14 +709,26 @@ func _prune_expired_relay_chains() -> void:
 
 
 func _emit_note_ping_response(wave: PingWave) -> bool:
-	if _ping_emitter.ping_cooldown_remaining > 0.0:
+	if _ping_emitter.ping_cooldown_remaining > 0.0 or _reply_pending:
 		return false
+	# Answer once the player's own note has faded, so the two can be told apart by ear.
+	_reply_pending = true
+	var chain_id := wave.get_relay_chain_id()
+	var hop_count := wave.get_relay_hop_count()
+	var relay_source_ids := wave.get_relay_source_ids()
+	get_tree().create_timer(ANSWER_DELAY).timeout.connect(_emit_delayed_reply.bind(chain_id, hop_count, relay_source_ids))
+	return true
+
+
+func _emit_delayed_reply(chain_id: int, hop_count: int, relay_source_ids: PackedInt64Array) -> void:
+	_reply_pending = false
+	if not is_inside_tree() or dormant:
+		return
 	_ping_emitter.ping_tone_index = note
 	_ping_emitter.ping_color = _display_color()
 	_ping_emitter.chord_tone_indices = PackedInt32Array()
 	_ping_emitter.chord_colors.clear()
 	var response_range := gentle_reply_range if need == Need.GENTLE else answer_range
-	var relay_source_ids := wave.get_relay_source_ids()
 	var blob_id := get_instance_id()
 	if not relay_source_ids.has(blob_id):
 		relay_source_ids.append(blob_id)
@@ -720,11 +736,10 @@ func _emit_note_ping_response(wave: PingWave) -> bool:
 		true,
 		response_range,
 		0.15,
-		wave.get_relay_chain_id(),
-		wave.get_relay_hop_count() + 1,
+		chain_id,
+		hop_count + 1,
 		relay_source_ids
 	)
-	return true
 
 
 ## A player dash collision creates a physical reaction and consumes one patience hit.
@@ -959,6 +974,15 @@ func _process_singing(delta: float) -> void:
 		_play_voice(degree, 0.0)
 		_jolt = 0.25
 		_sing_timer = 0.55
+
+
+## A reply to the player's Ping (e.g. the note a melody blob is waiting for), after the
+## player's own note has faded.
+func _play_voice_later(degree: int, volume_offset_db: float) -> void:
+	get_tree().create_timer(ANSWER_DELAY).timeout.connect(func() -> void:
+		if is_inside_tree():
+			_play_voice(degree, volume_offset_db)
+	)
 
 
 func _play_voice(degree: int, volume_offset_db: float) -> void:

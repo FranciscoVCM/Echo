@@ -26,8 +26,6 @@ const COLORS: Array[Color] = [
 const CHORD_NAMES: PackedStringArray = [
 	"C major", "D minor", "E minor", "F major", "G major", "A minor", "B diminished"
 ]
-const VOICE_SAMPLE_RATE := 22050
-const VOICE_DURATION := 0.42
 
 static var _voice_cache: Dictionary = {}
 
@@ -57,33 +55,13 @@ static func frequency_for_degree(degree: int) -> float:
 	return PingEmitter.frequency_for_degree(degree)
 
 
-## A short, soft "creature voice" one octave above the player's Ping, cached per degree.
-static func voice_stream(degree: int) -> AudioStreamWAV:
-	if _voice_cache.has(degree):
-		return _voice_cache[degree]
-	var frequency := frequency_for_degree(degree) * 2.0
-	var frame_count := int(VOICE_DURATION * VOICE_SAMPLE_RATE)
-	var pcm := PackedByteArray()
-	pcm.resize(frame_count * 2)
-	for frame in range(frame_count):
-		var time := float(frame) / VOICE_SAMPLE_RATE
-		var attack := minf(time / 0.03, 1.0)
-		var release := clampf(1.0 - (time - 0.12) / (VOICE_DURATION - 0.12), 0.0, 1.0)
-		var envelope := attack * release * release
-		# A small upward glide and vibrato make it sound alive rather than electronic.
-		var glide := 1.0 - 0.03 * (1.0 - minf(time / 0.08, 1.0))
-		var vibrato := 1.0 + sin(TAU * 6.0 * time) * 0.006
-		var phase := TAU * frequency * glide * vibrato * time
-		var tone := sin(phase) + sin(phase * 2.0) * 0.1
-		var sample := roundi(clampf(tone * 0.22 * envelope, -1.0, 1.0) * 32767.0)
-		if sample < 0:
-			sample += 65536
-		pcm[frame * 2] = sample & 0xFF
-		pcm[frame * 2 + 1] = (sample >> 8) & 0xFF
-	var stream := AudioStreamWAV.new()
-	stream.format = AudioStreamWAV.FORMAT_16_BITS
-	stream.mix_rate = VOICE_SAMPLE_RATE
-	stream.stereo = false
-	stream.data = pcm
-	_voice_cache[degree] = stream
+## A creature's voice for a note: the very same sample as the player's Ping (C4..C5), so a
+## blob's answer can be compared with your own note by ear, on headphones or on small laptop
+## speakers alike (same octave, same timbre). Degrees above 7 fold back to their pitch class.
+static func voice_stream(degree: int) -> AudioStream:
+	var index := degree if degree >= 0 and degree < PingEmitter.NOTE_SAMPLE_PATHS.size() else pitch_class(degree)
+	if _voice_cache.has(index):
+		return _voice_cache[index]
+	var stream := load(PingEmitter.NOTE_SAMPLE_PATHS[index]) as AudioStream
+	_voice_cache[index] = stream
 	return stream

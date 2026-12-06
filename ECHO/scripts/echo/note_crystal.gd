@@ -1,8 +1,8 @@
 class_name NoteCrystal
 extends Node2D
-## A hovering crystal of one note (tone 0..7 = C4..C5) that circles a vassal.
-## A player Ping carrying its exact tone lights it and tells the vassal; any other Ping
-## only makes it shimmer. It never blocks movement or Pings.
+## A hovering crystal of one note (C D E F G A B; both Cs count as C) that circles a vassal.
+## A player Ping carrying its note lights it and tells the vassal; any other Ping only makes
+## it shimmer. It never blocks movement or Pings.
 
 const TEXTURE: Texture2D = preload("res://assets/images/crystal.png")
 const TINT_SHADER: Shader = preload("res://resources/crystal_tint.gdshader")
@@ -34,7 +34,7 @@ func _ready() -> void:
 	_sprite.texture = TEXTURE
 	_sprite.material = _material
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	var size_scale := HEIGHT / float(TEXTURE.get_height()) * (0.85 if tone_index == 7 else 1.0)
+	var size_scale := HEIGHT / float(TEXTURE.get_height())
 	_sprite.scale = Vector2.ONE * size_scale
 	_sprite.offset = Vector2(0.0, -TEXTURE.get_height() * 0.5)
 	add_child(_sprite)
@@ -46,10 +46,8 @@ func _ready() -> void:
 	_apply_look()
 
 
-## Note colours, with the high C a touch lighter than the low one so the two reds differ.
 static func color_for_tone(index: int) -> Color:
-	var base := EchoNotes.color_for(index)
-	return base.lightened(0.28) if index == 7 else base
+	return EchoNotes.color_for(index)
 
 
 func get_ping_collision_radius() -> float:
@@ -67,7 +65,7 @@ func receive_ping(_source: Vector2, _is_echo: bool) -> void:
 func receive_ping_wave(wave: PingWave) -> void:
 	if wave.get_origin_kind() != PingWave.Origin.PLAYER:
 		return
-	if tone_index in wave.get_tone_indices():
+	if wave.carries_pitch_class(tone_index):
 		pinged.emit(self, wave)
 	else:
 		_flash = maxf(_flash, 0.25)
@@ -85,7 +83,7 @@ func set_lit(value: bool) -> void:
 	_apply_look()
 
 
-## A wrong crystal: a short dim shake.
+## A wrong note / order: a red flash and a shake.
 func show_error() -> void:
 	_error = 1.0
 
@@ -123,6 +121,8 @@ func _draw() -> void:
 	var center := Vector2(0.0, -HEIGHT * 0.45 - 18.0)
 	draw_circle(center, 40.0 + 14.0 * _flash, Color(color, 0.10 * strength))
 	draw_circle(center, 24.0 + 8.0 * _flash, Color(color, 0.16 * strength))
+	if _error > 0.0:
+		draw_circle(center, 34.0, Color(1.0, 0.15, 0.15, 0.35 * _error))
 	if lit:
 		# A small lit ring on the ground under the tip (flattened, seen from above).
 		draw_set_transform(Vector2(0.0, -12.0), 0.0, Vector2(1.0, 0.4))

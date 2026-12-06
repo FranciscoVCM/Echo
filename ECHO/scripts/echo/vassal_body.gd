@@ -212,7 +212,7 @@ func _finish_mode() -> void:
 func sing(degree: int, volume_offset: float = 0.0) -> void:
 	_voice.stream = EchoNotes.voice_stream(degree)
 	_voice.volume_db = -11.0 + volume_offset
-	_voice.pitch_scale = 0.5
+	_voice.pitch_scale = 1.0
 	_voice.play()
 	_jolt = maxf(_jolt, 0.25)
 

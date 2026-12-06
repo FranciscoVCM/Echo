@@ -33,6 +33,7 @@ func _ready() -> void:
 	await _test_layout()
 	await _test_follow_logging()
 	await _test_calm_approach()
+	await _test_blob_reply_audio()
 	await _test_vassal_b()
 	_test_logs()
 	_cleanup_logs()
@@ -82,7 +83,7 @@ func _test_layout() -> void:
 	_check("slow-steps nook walkable", geometry.is_walkable(Vector2(-1400.0, 0.0), 30.0))
 	_check("corridor to the nook walkable", geometry.is_walkable(Vector2(-1050.0, -10.0), 30.0))
 	var vassal: VassalB = _content.vassal_b
-	_check("vassal B exists with 8 crystals", vassal != null and vassal.crystals.size() == 8)
+	_check("vassal B exists with its crystals", vassal != null and vassal.crystals.size() == VassalB.CRYSTAL_COUNT)
 	_check("dash hint says Hold", _content.get("_dash_hint_label").text.begins_with("Hold Spacebar"))
 
 
@@ -150,30 +151,46 @@ func _test_calm_approach() -> void:
 func _test_vassal_b() -> void:
 	print("vassal B")
 	var vassal: VassalB = _content.vassal_b
-	_teleport(vassal.global_position + Vector2(0, 120))  # inside the crystal circle
+	_check("seven crystals, one per colour (a single red one)", vassal.crystals.size() == 7)
+	_teleport(vassal.global_position + Vector2(0, 250))
 	await _frames(3)
+	var before := vassal.crystals[0].position
+	await _wait(0.5)
+	_check("crystals circle around B", vassal.crystals[0].position.distance_to(before) > 20.0)
 	_check("asleep at first", vassal.state == VassalB.State.ASLEEP)
 	_ping(0, 0.5)
 	await _wait(1.2)
 	_check("a ping wakes it and it sings", vassal.state == VassalB.State.SINGING)
 	_check("no pinging while it sings", not _emitter.input_enabled)
-	await _wait_for_state(vassal, VassalB.State.LISTENING, 8.0)
-	_check("after the melody it listens", vassal.state == VassalB.State.LISTENING)
-	_check("ping allowed again while it listens", _emitter.input_enabled)
-	# A wrong note: everything dims and it sings again.
+	await _wait_for_state(vassal, VassalB.State.WAITING, 8.0)
+	_check("after the melody a short pause", vassal.state == VassalB.State.WAITING and not _emitter.input_enabled)
+	await _wait(1.0)
+	_check("still no pinging 1 s after the melody", not _emitter.input_enabled)
+	await _wait_for_state(vassal, VassalB.State.LISTENING, 3.0)
+	_check("then it listens and the ping is back", vassal.state == VassalB.State.LISTENING and _emitter.input_enabled)
+	await _wait(20.0)
+	_check("no idle replay: it keeps listening", vassal.state == VassalB.State.LISTENING)
+	# A wrong note: a clear reset, then it sings again.
 	_ping(0, 0.5)
+	await _wait(1.2)
+	_check("wrong note: red reset shown", float(vassal.get("_wrong")) > 0.0)
+	_check("wrong note: progress gone and ping locked", vassal.step == 0 and not _emitter.input_enabled)
+	await _wait_for_state(vassal, VassalB.State.WAITING, 10.0)
+	_check("after a mistake it sings the melody again", vassal.state == VassalB.State.WAITING)
+	await _wait_for_state(vassal, VassalB.State.LISTENING, 3.0)
+	# Right notes in the wrong order also reset.
+	_ping(4, 0.5)
 	await _wait(1.6)
-	_check("wrong note: it sings the melody again", vassal.state == VassalB.State.SINGING and vassal.step == 0)
-	await _wait_for_state(vassal, VassalB.State.LISTENING, 8.0)
-	# A correct note, then a wrong one mid-way: resets.
+	_check("right note in the wrong order resets", vassal.step == 0 and vassal.state == VassalB.State.SINGING)
+	await _wait_for_state(vassal, VassalB.State.LISTENING, 12.0)
 	_ping(1, 0.5)
 	await _wait(1.6)
 	_check("correct first note lights the D crystal", vassal.step == 1 and vassal.crystals[1].lit)
 	_check("other crystals stay dim", not vassal.crystals[4].lit and not vassal.crystals[0].lit)
 	_ping(6, 0.5)
 	await _wait(1.6)
-	_check("wrong order resets the progress", vassal.step == 0 and not vassal.crystals[1].lit)
-	await _wait_for_state(vassal, VassalB.State.LISTENING, 8.0)
+	_check("a wrong second note resets the progress", vassal.step == 0 and not vassal.crystals[1].lit)
+	await _wait_for_state(vassal, VassalB.State.LISTENING, 12.0)
 	for phase_index in range(VassalB.MELODIES.size()):
 		var notes: Array = VassalB.MELODIES[phase_index]
 		for degree in notes:
@@ -181,7 +198,7 @@ func _test_vassal_b() -> void:
 			await _wait(1.7)
 		_check("phase %d (%d notes) completed" % [phase_index + 1, notes.size()], vassal.phase == phase_index + 1)
 		if phase_index + 1 < VassalB.MELODIES.size():
-			await _wait_for_state(vassal, VassalB.State.LISTENING, 12.0)
+			await _wait_for_state(vassal, VassalB.State.LISTENING, 14.0)
 			_check("phase %d melody has %d notes" % [phase_index + 2, vassal.melody().size()], vassal.melody().size() == notes.size() + 1)
 	_check("vassal B freed after the three phases", vassal.is_freed())
 	_check("ping usable after it is freed", _emitter.input_enabled)
@@ -192,10 +209,44 @@ func _test_vassal_b() -> void:
 			card = child
 	_check("demo end card shown", card != null)
 	if card != null:
-		_check("card hints that other blobs still wait", str(card.get("message")).contains("still waiting"))
+		var message := str(card.get("message"))
+		_check("card invites to keep exploring", message.contains("Keep exploring") or message.contains("keep exploring"))
+		_check("card does not reveal chords yet (not every blob helped)", not message.contains("chord"))
 		card.call("_continue_to_demo")
 	await _frames(3)
 	_check("game resumes after Continue", not get_tree().paused and _player.controls_enabled)
+	_check("chords still locked", not bool(_world.get("_debug_chords_enabled")))
+	_world.call("_on_demo_interactions_completed")
+	_check("helping every blob afterwards unlocks chord mode", bool(_world.get("_debug_chords_enabled")))
+
+
+func _test_blob_reply_audio() -> void:
+	print("blob replies (audio)")
+	_check("blob voice is the same sample as the ping", EchoNotes.voice_stream(2) == load(PingEmitter.NOTE_SAMPLE_PATHS[2]))
+	var blob: EchoBlob = null
+	for child in _content.creatures.get_children():
+		if child is EchoBlob and (child as EchoBlob).state != EchoBlob.State.FREED and (child as EchoBlob).interaction_id == "frightened_blob":
+			blob = child
+	_check("found a blob to answer", blob != null)
+	if blob == null:
+		return
+	_teleport(blob.global_position + Vector2(160, 0))
+	await _wait(0.5)
+	var wrong := posmod(blob.note + 1, 7)
+	_ping(wrong, 0.15)
+	var first_reply := -1.0
+	var elapsed := 0.0
+	var ping_reached := -1.0
+	for frame in range(150):
+		await get_tree().physics_frame
+		elapsed += 1.0 / 60.0
+		for wave in get_tree().get_nodes_in_group("active_ping_waves"):
+			if wave is PingWave and (wave as PingWave).get_source() == blob and first_reply < 0.0:
+				first_reply = elapsed
+		if ping_reached < 0.0 and float(blob.get("_jolt")) > 0.3:
+			ping_reached = elapsed
+	_check("the blob answers a wrong note", first_reply > 0.0)
+	_check("its answer waits until your note has faded (~0.8 s)", first_reply > 0.0 and ping_reached >= 0.0 and first_reply - ping_reached >= 0.7)
 
 
 func _wait_for_state(vassal: VassalB, wanted: int, timeout: float) -> void:

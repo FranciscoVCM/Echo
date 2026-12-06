@@ -66,15 +66,19 @@ Current interaction IDs:
 
 ## Vassal B (end of the demo)
 
-South of the dark caves is Vassal B's hall (`VassalB`, `scripts/echo/vassal_b.gd`). Eight note crystals (`NoteCrystal`, C4…C5, the crystal sprite recoloured per note by `resources/crystal_tint.gdshader`) hover in a circle around it.
+South of the dark caves is Vassal B's hall (`VassalB`, `scripts/echo/vassal_b.gd`). Seven note crystals (`NoteCrystal`, one per colour; both Cs count as C) circle close around it like a ring of gems. The crystal sprite is recoloured per note by `resources/crystal_tint.gdshader`.
 
-- Ping B and it sings a melody, lighting each crystal as it sings. Pinging is locked while it sings.
-- Repeat the melody by pinging the crystals' notes in order. A Ping reaches every crystal, but only the one of that note registers and lights up. Both Cs count as C.
-- A wrong note or order dims everything and B sings again. With nothing played for 15 s it also sings again.
+- Ping B and it sings a melody, lighting each crystal as it sings. Then a 2 s pause (a closing ring around B), then it's your turn (a soft pulse). No pinging while it sings or during the pause.
+- Repeat the melody by pinging the crystals' notes in order. A Ping reaches every crystal (and B), but only the crystal of that note registers and lights up.
+- Any wrong note, or right notes in the wrong order, resets it clearly: red cross over B, red ring, a sour sound, everything dims. Then B sings the same melody again, followed by the 2 s pause. B never replays on its own.
 - Three phases: D G F → D G F E → D G F E A.
-- Freeing B ends the demo (end card). If other interactions are still unsolved, the card says some blobs are still waiting and you can keep exploring. Solving every interaction still restores the world's colour.
+- Freeing B ends the demo. The end card always invites you to keep exploring. If every interaction was solved, it also reveals chord mode. If not, it only hints that whoever listens to every blob may find something new; solving them all later unlocks chord mode with a message.
 
 The slow-approach blob is never explained: a "Hold Shift to move gently" hint appears only after it rolls away twice (or after 25 s near it).
+
+## Blob voices and replies
+
+Blob voices use the same samples as the player's Ping (same octave and timbre), so a blob's note can be compared with yours by ear, also on laptop speakers without headphones. Blob replies to a Ping wait 0.8 s, until your own note has faded, and blob voices are louder than before (`voice_volume_db` −8 dB, softer distance fall-off).
 
 ## Playtest logging (demo)
 
@@ -88,7 +92,7 @@ One CSV per run in `user://playtest_logs/PlayTestAt_YYYYMMDDHHMMSS.csv` (F10 end
 | `hint_shown` | The Shift hint appears | `hint`, `flees`, `seconds_near` |
 | `vassal_phase_started` / `vassal_phase_completed` | Vassal B starts / finishes a phase | `phase`, `melody` |
 | `vassal_crystal_pinged` | A crystal registers during Vassal B's challenge | `phase`, `step`, `expected_note`, `used_note`, `correct` |
-| `vassal_melody_reset` / `vassal_melody_replayed` | Wrong note / idle replay | `phase`, `step`, `reason` |
+| `vassal_melody_reset` | Wrong note or order | `phase`, `step`, `reason` |
 
 Vassal B also uses `interaction_started` / `interaction_finished` (`vassal_b_melody`).
 

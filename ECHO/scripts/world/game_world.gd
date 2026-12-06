@@ -274,21 +274,15 @@ func _on_playtest_session_status(message: String, _active: bool, _run_number: in
 		hud.show_message(message, 6.0)
 
 
-## Every blob interaction of the demo is solved: the world gets its colour back and chord
-## mode unlocks. If vassal B is already free (the demo was "over"), this is the reveal.
+## Every blob interaction of the demo is solved: the world gets its colour back.
+## (Chord mode is the reward for vassal B only.)
 func _on_demo_interactions_completed() -> void:
 	if not demo_mode:
 		return
-	var already_unlocked := _debug_chords_enabled
-	_debug_chords_enabled = true
-	_apply_tone()
-	if already_unlocked:
-		return
-	hud.show_message("Every blob has been heard. You have unlocked chord mode: press Q.", 6.0)
+	hud.show_message("Every blob has been heard.", 4.0)
 
 
-## Vassal B is freed: end of the demo. Chord mode unlocks now (if helping every blob hadn't
-## already unlocked it). The card always invites you to keep exploring; if some blobs are
+## Vassal B is freed: end of the demo, and chord mode unlocks. The card always invites you to keep exploring; if some blobs are
 ## still waiting it hints at it without saying so outright.
 func _on_demo_vassal_freed(all_done: bool) -> void:
 	if not demo_mode:
@@ -298,10 +292,7 @@ func _on_demo_vassal_freed(all_done: bool) -> void:
 	player.controls_enabled = false
 	emitter.input_enabled = false
 	var end_card := DEMO_END_CARD_SCRIPT.new() as CanvasLayer
-	var message := "End of Demo. Thank you for playing our game!
-You have unlocked chord mode (Q).
-
-"
+	var message := "End of Demo. Thank you for playing our game!\nYou have unlocked chord mode (Q).\n\n"
 	if all_done:
 		message += "Every blob has been heard. Feel free to keep exploring."
 	else:
@@ -815,9 +806,6 @@ func _apply_tone() -> void:
 func _toggle_chord() -> void:
 	var pc := EchoNotes.pitch_class(emitter.ping_tone_index)
 	if not _debug_chords_enabled and _game.unlocked_chords().is_empty():
-		if demo_mode:
-			# Q did nothing before, which read as a bug. Say it is locked, not how to unlock it.
-			hud.show_message("Chord mode is still locked.", 2.0)
 		return
 	if not _debug_chords_enabled and not _game.is_chord_unlocked(pc):
 		var known: Array[String] = []

@@ -153,16 +153,23 @@ func _on_crystal_pinged(crystal: NoteCrystal, wave: PingWave) -> void:
 		if state == State.ASLEEP:
 			crystal.ring(-10.0)
 		return
+	# The whole Ping is judged once: it is right if it carries the awaited note, whichever
+	# crystal it happened to touch first. So a chord containing that note always counts.
 	var expected: int = melody()[step]
-	var correct := EchoNotes.pitch_class(crystal.tone_index) == EchoNotes.pitch_class(expected)
+	var correct := wave.carries_pitch_class(expected)
+	var used: Array[String] = []
+	for degree in wave.get_tone_indices():
+		used.append(EchoNotes.name_for(degree))
 	_log("vassal_crystal_pinged", {
 		"phase": phase + 1,
 		"step": step + 1,
 		"expected_note": EchoNotes.name_for(expected),
-		"used_note": EchoNotes.name_for(crystal.tone_index),
+		"used_note": " ".join(used),
+		"chord": used.size() > 1,
 		"correct": correct,
 	})
 	if correct:
+		crystal = crystal_for(expected)
 		crystal.ring(-5.0)
 		crystal.set_lit(true)
 		step += 1

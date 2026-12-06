@@ -64,6 +64,18 @@ func _teleport(at: Vector2) -> void:
 	_player.velocity = Vector2.ZERO
 
 
+func _ping_chord(tones: Array, charge: float = 0.5) -> void:
+	_emitter.ping_tone_index = tones[0]
+	_emitter.ping_color = EchoNotes.color_for(tones[0])
+	_emitter.chord_tone_indices = PackedInt32Array(tones.slice(1))
+	var colors: Array[Color] = []
+	for degree in tones.slice(1):
+		colors.append(EchoNotes.color_for(degree))
+	_emitter.chord_colors = colors
+	_emitter.emit_ping(false, lerpf(_emitter.minimum_ping_range, _emitter.maximum_ping_range, charge), charge)
+	_emitter.chord_tone_indices = PackedInt32Array()
+
+
 func _ping(tone: int, charge: float = 0.5) -> void:
 	_emitter.ping_tone_index = tone
 	_emitter.chord_tone_indices = PackedInt32Array()
@@ -152,6 +164,8 @@ func _test_calm_approach() -> void:
 
 func _test_vassal_b() -> void:
 	print("vassal B")
+	_world.call("_on_demo_interactions_completed")
+	_check("helping every blob alone does not unlock chords", not bool(_world.get("_debug_chords_enabled")))
 	var vassal: VassalB = _content.vassal_b
 	_check("seven crystals, one per colour (a single red one)", vassal.crystals.size() == 7)
 	_teleport(vassal.global_position + Vector2(0, 250))
@@ -195,8 +209,15 @@ func _test_vassal_b() -> void:
 	await _wait_for_state(vassal, VassalB.State.LISTENING, 12.0)
 	for phase_index in range(VassalB.MELODIES.size()):
 		var notes: Array = VassalB.MELODIES[phase_index]
-		for degree in notes:
-			_ping(int(degree), 0.5)
+		for note_index in range(notes.size()):
+			var degree: int = notes[note_index]
+			if phase_index == 0 and note_index == 0:
+				# A chord (B D F) that contains the awaited D: it must count, whichever crystal it touches first.
+				_ping_chord([6, 8, 10], 0.5)
+				await _wait(1.7)
+				_check("a chord containing the right note counts", vassal.step == 1 and vassal.crystals[1].lit and not vassal.crystals[6].lit)
+				continue
+			_ping(degree, 0.5)
 			await _wait(1.7)
 		_check("phase %d (%d notes) completed" % [phase_index + 1, notes.size()], vassal.phase == phase_index + 1)
 		if phase_index + 1 < VassalB.MELODIES.size():

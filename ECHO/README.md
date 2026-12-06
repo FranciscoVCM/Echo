@@ -69,10 +69,10 @@ Current interaction IDs:
 South of the dark caves is Vassal B's hall (`VassalB`, `scripts/echo/vassal_b.gd`). Seven note crystals (`NoteCrystal`, one per colour; both Cs count as C) circle close around it like a ring of gems. The crystal sprite is recoloured per note by `resources/crystal_tint.gdshader`.
 
 - Ping B and it sings a melody, lighting each crystal as it sings. Then a 2 s pause (a closing ring around B), then it's your turn (a soft pulse). No pinging while it sings or during the pause.
-- Repeat the melody by pinging the crystals' notes in order. A Ping reaches every crystal (and B), but only the crystal of that note registers and lights up.
+- Repeat the melody by pinging the crystals' notes in order. A Ping reaches every crystal (and B), but only the crystal of the awaited note lights up, and only if the Ping carries that note (a chord containing it counts).
 - Any wrong note, or right notes in the wrong order, resets it clearly: red cross over B, red ring, a sour sound, everything dims. Then B sings the same melody again, followed by the 2 s pause. B never replays on its own.
 - Three phases: D G F → D G F E → D G F E A.
-- Freeing B ends the demo. The end card always invites you to keep exploring. If every interaction was solved, it also reveals chord mode. If not, it only hints that whoever listens to every blob may find something new; solving them all later unlocks chord mode with a message.
+- Freeing B ends the demo and unlocks chord mode (the only way to unlock it; before that Q does nothing and the controls help doesn't mention it). The end card always invites you to keep exploring and, if some interactions are unsolved, hints that some voices have not been answered yet. A chord counts on B whenever it contains the awaited note. "Back to Main Menu" keeps the demo; the title screen offers "Resume Demo".
 
 The slow-approach blob is never explained: a "Hold Shift to move gently" hint appears only after it rolls away twice (or after 25 s near it).
 

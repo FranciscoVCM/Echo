@@ -221,6 +221,8 @@ func _select_ping_tone(index: int) -> void:
 
 
 func _play_tone_preview() -> void:
+	if not ping_cooldown_remaining:
+		emit_ping(false, minimum_ping_range, 0.1)
 	play_note_preview(-1)  # -1 = current tone, as a chord when chord tones are set
 
 

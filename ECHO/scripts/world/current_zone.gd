@@ -88,7 +88,3 @@ func _draw_chevron(at: Vector2, toward_negative_y: bool) -> void:
 	else:
 		points = PackedVector2Array([at + Vector2(-10.0, -6.0), at + Vector2(0.0, 4.0), at + Vector2(10.0, -6.0)])
 	draw_polyline(points, Color(1, 1, 1, 0.35), 2.0, true)
-
-
-
-

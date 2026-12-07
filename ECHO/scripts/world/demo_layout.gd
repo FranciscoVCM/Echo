@@ -93,7 +93,7 @@ static func spawn() ->Dictionary:
 			[Vector2(3200.0, 1100.0), 250.0, 200.0, 0.13, 3154],
 		],
 		"corridors": [
-			[[Vector2(2000.0, 1200.0), Vector2(2500.0, 1500.0),Vector2(3200.0, 1300.0)], 180.0],
+			[[Vector2(2000.0, 1200.0), Vector2(2500.0, 1200.0),Vector2(3000.0, 1400.0),Vector2(3200.0, 1300.0)], 180.0],
 		],
 		"rocks": [
 			
@@ -101,5 +101,5 @@ static func spawn() ->Dictionary:
 		"ridges": [
 
 		],
-		"currents": [[Vector2(2090.0, 1270.0), Vector2(200.0, 100.0), Vector2(0.8572, 0.5950)]],
+		"currents": [[Vector2(2200.0, 1200.0), Vector2(220.0, 100.0), Vector2.RIGHT]],
 	}

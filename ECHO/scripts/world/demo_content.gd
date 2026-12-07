@@ -14,7 +14,10 @@ const DEMO_INTERACTION_COUNT := 9
 const CALM_HINT_AFTER_FLEES := 2
 const CALM_HINT_AFTER_SECONDS := 25.0
 const CALM_HINT_RADIUS := 420.0
-const DASH_CURRENT_HINT_POSITION := Vector2(2193.0, 1352.0)
+## The hint is only a nudge: it fades after a few seconds (or once you are already walking slowly near the blob).
+const CALM_HINT_VISIBLE_SECONDS := 6.0
+const CALM_HINT_SLOW_SECONDS := 1.5
+const DASH_CURRENT_HINT_POSITION := Vector2(2550.0, 1200.0)
 const DASH_CURRENT_HINT_RADIUS := 150.0
 const DASH_CURRENT_HINT_DELAY := 7.0
 
@@ -47,6 +50,9 @@ var _calm_flees := 0
 var _calm_near_time := 0.0
 var _calm_hint_label: Label
 var _calm_hint_shown := false
+var _calm_hint_done := false
+var _calm_hint_visible_time := 0.0
+var _calm_slow_time := 0.0
 
 
 func _process(delta: float) -> void:
@@ -347,6 +353,18 @@ func _update_calm_hint(delta: float) -> void:
 		if _calm_hint_shown:
 			_fade_hint(_calm_hint_label, false)
 			_calm_hint_shown = false
+		_calm_hint_done = true
+		return
+	if _calm_hint_shown:
+		_calm_hint_visible_time += delta
+		var slow_held := Input.is_action_pressed("echo_slow") if InputMap.has_action("echo_slow") else Input.is_physical_key_pressed(KEY_SHIFT)
+		_calm_slow_time = _calm_slow_time + delta if slow_held else 0.0
+		if _calm_hint_visible_time >= CALM_HINT_VISIBLE_SECONDS or _calm_slow_time >= CALM_HINT_SLOW_SECONDS:
+			_fade_hint(_calm_hint_label, false)
+			_calm_hint_shown = false
+			_calm_hint_done = true
+		return
+	if _calm_hint_done:
 		return
 	var fleeing := bool(_calm_blob.get("_fleeing"))
 	if fleeing and not _calm_was_fleeing:

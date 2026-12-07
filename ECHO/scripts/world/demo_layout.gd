@@ -81,7 +81,7 @@ static func main_areas() -> Dictionary:
 			[[Vector2(-170.0, -970.0), Vector2(-90.0, -970.0)], 22.0],
 		],
 		"pools": [[Vector2(1250.0, 1080.0), 430.0, 340.0, 3116]],
-		"currents": [[Vector2(2090.0, 1270.0), Vector2(200.0, 100.0), Vector2(0.8572, 0.5950)]],
+		"currents": [[Vector2(2400.0, 1200.0), Vector2(200.0, 100.0), Vector2.RIGHT]],
 		"markers": {
 			"start": Vector2(3200.0, 1100.0),
 			"connection": Vector2(-1000.0, -700.0),
@@ -110,7 +110,7 @@ static func spawn() ->Dictionary:
 			[Vector2(3200.0, 1100.0), 250.0, 200.0, 0.13, 3154],
 		],
 		"corridors": [
-			[[Vector2(2000.0, 1200.0), Vector2(2500.0, 1500.0),Vector2(3200.0, 1300.0)], 180.0],
+			[[Vector2(2000.0, 1200.0), Vector2(2600.0, 1200.0), Vector2(3200.0, 1200.0)], 180.0],
 		],
 		"rocks": [
 			

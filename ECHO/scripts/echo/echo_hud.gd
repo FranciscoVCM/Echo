@@ -123,7 +123,7 @@ func _refresh_help() -> void:
 		_help_label.text = "\n".join([
 			"%s %s %s %s  move     %s (hold)  slow     %s  dash" % [_key("echo_up", "W"), _key("echo_left", "A"), _key("echo_down", "S"), _key("echo_right", "D"), _key("echo_slow", "Shift"), _key("echo_dash", "Space")],
 			"%s (hold and release)  Ping — hold longer to reach farther" % _key("echo_ping", "E"),
-			("%s–8 / wheel  select note     %s  chord" % [_key("echo_note_1", "1"), _key("echo_chord", "Q")]) if chords_available else ("%s–8 / wheel  select note" % _key("echo_note_1", "1")),
+			("%s–8  note + ping (hold)     wheel  select note     %s  chord" % [_key("echo_note_1", "1"), _key("echo_chord", "Q")]) if chords_available else ("%s–8  note + ping (hold)     wheel  select note" % _key("echo_note_1", "1")),
 			"%s  note names     %s  dialogue     %s  pause / options" % [_key("echo_note_names", "N"), _key("echo_dialogue", "Enter"), _key("echo_pause", "Esc")],
 			"H  hide controls",
 		])

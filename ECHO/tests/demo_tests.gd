@@ -32,6 +32,7 @@ func _ready() -> void:
 	await _frames(2)
 	await _test_layout()
 	await _test_dash_current()
+	await _test_note_key_ping()
 	await _test_dark_guidance()
 	await _test_follow_logging()
 	await _test_calm_approach()
@@ -106,6 +107,7 @@ func _test_layout() -> void:
 func _test_dash_current() -> void:
 	print("demo dash current")
 	var zone: CurrentZone = _content.currents[0]
+	_check("the first dash zone is horizontal (flows east-west, no diagonal)", absf(zone.direction.y) < 0.01 and absf(zone.direction.x) > 0.99)
 	var interaction: BlobDashCurrentInteraction = _content.get("_dash_current_interaction")
 	var hint: Label = _content.get("_dash_hint_label")
 	_teleport(DemoContent.DASH_CURRENT_HINT_POSITION)
@@ -120,12 +122,10 @@ func _test_dash_current() -> void:
 	var lane_offset := bank.orthogonal() * -48.0
 	_teleport(center + lane_offset + bank * 32.0)
 	Input.action_press("echo_left")
-	Input.action_press("echo_up")
 	Input.action_press("echo_dash")
 	await _frames(4)
 	Input.action_release("echo_dash")
 	await _wait(1.25)
-	Input.action_release("echo_up")
 	Input.action_release("echo_left")
 	_check("a short dash followed by running stays on the starting bank",
 		(_player.global_position - center).dot(bank) > 0.0 and interaction.progress_done == 0.0)
@@ -135,16 +135,48 @@ func _test_dash_current() -> void:
 	Input.action_press("echo_dash")
 	await _wait(_player.max_dash_charge_time + 0.1)
 	Input.action_press("echo_left")
-	Input.action_press("echo_up")
 	Input.action_release("echo_dash")
 	await _wait(0.7)
-	Input.action_release("echo_up")
 	Input.action_release("echo_left")
 	_check("a charged dash crosses the current and earns progress",
 		(_player.global_position - center).dot(bank) < -zone.size.y * 0.5 and interaction.progress_done > 0.0)
 	_teleport(DemoContent.DASH_CURRENT_HINT_POSITION)
 	await _wait(DemoContent.DASH_CURRENT_HINT_DELAY + 0.5)
 	_check("dash hint stays hidden after a charged crossing", not hint.visible)
+
+
+func _note_key(action: String, pressed: bool) -> void:
+	var event := InputEventAction.new()
+	event.action = action
+	event.pressed = pressed
+	Input.parse_input_event(event)
+
+
+func _test_note_key_ping() -> void:
+	print("note keys ping like E")
+	_teleport(Vector2.ZERO)
+	await _wait(2.0)
+	var released: Array = []
+	var on_released := func(tone: int, _tones: PackedInt32Array, charge: float, _seconds: float) -> void:
+		released.append([tone, charge])
+	_emitter.player_ping_released.connect(on_released)
+	_note_key("echo_note_3", true)
+	await _wait(0.3)
+	_check("holding a note key charges the ping", _emitter.ping_charging and _emitter.ping_charge > 0.1 and _emitter.ping_tone_index == 2)
+	await _wait(0.5)
+	var charge_while_held := _emitter.ping_charge
+	_check("the charge keeps growing while the key is held", charge_while_held > 0.5)
+	_note_key("echo_note_3", false)
+	await _wait(0.2)
+	_check("releasing the note key sends the ping with that note and charge", released.size() == 1 and int(released[0][0]) == 2 and float(released[0][1]) >= charge_while_held - 0.01 and not _emitter.ping_charging)
+	await _wait(1.5)
+	_note_key("echo_note_5", true)
+	await _frames(3)
+	_note_key("echo_note_5", false)
+	await _wait(0.2)
+	_check("a quick tap sends a short ping", released.size() == 2 and int(released[1][0]) == 4 and float(released[1][1]) < 0.2)
+	_emitter.player_ping_released.disconnect(on_released)
+	await _wait(1.5)
 
 
 func _test_dark_guidance() -> void:
@@ -217,6 +249,8 @@ func _test_calm_approach() -> void:
 		await _wait(1.5)
 	await _wait(1.2)
 	_check("Shift hint shown after it rolled away twice", label.visible and label.modulate.a > 0.5)
+	await _wait(DemoContent.CALM_HINT_VISIBLE_SECONDS + 0.8)
+	_check("Shift hint disappears again after a few seconds, even if the blob is not helped", not label.visible and blob.state != EchoBlob.State.FREED)
 	# Now slowly: hold Shift and walk up to it, stay beside it, then call its note.
 	_teleport(blob.global_position + Vector2(300, 0))
 	await _frames(2)

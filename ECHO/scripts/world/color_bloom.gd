@@ -111,6 +111,23 @@ func restore_blob_area(at: Vector2, note: int, body_radius: float, blob_id: Stri
 	_blob_return_flower_ages[return_key] = 0.0
 
 
+func restore_vassal_area(at: Vector2, tint: Color, vassal_id: String, radius: float = 900.0) -> void:
+	var grading := get_tree().get_first_node_in_group("color_grading") as ColorGrading
+	clear_blob_color_return(vassal_id)
+	if grading != null:
+		_blob_color_returns[vassal_id] = grading.add_local_color_return(
+			vassal_id, at, tint, radius, 1.0
+		)
+	var flowers := BlobReturnFlowerPatch.new()
+	flowers.name = "VassalReturnFlowers"
+	flowers.position = at
+	flowers.flowers = _make_vassal_return_flowers(tint, radius, vassal_id)
+	flowers.reveal_progress = 0.0
+	add_child(flowers)
+	_blob_return_flowers[vassal_id] = flowers
+	_blob_return_flower_ages[vassal_id] = 0.0
+
+
 func clear_blob_color_return(blob_id: String) -> void:
 	var grading := get_tree().get_first_node_in_group("color_grading") as ColorGrading
 	if grading != null:
@@ -149,6 +166,24 @@ func _make_blob_return_flowers(note: int, body_radius: float, radius: float, ret
 			"position": Vector2.RIGHT.rotated(angle) * distance,
 			"size": rng.randf_range(3.2, 5.0),
 			"color": EchoNotes.color_for(rng.randi_range(0, 6)),
+			"delay": rng.randf_range(0.0, 0.65),
+		})
+	return flower_data
+
+
+func _make_vassal_return_flowers(tint: Color, radius: float, vassal_id: String) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(vassal_id)
+	var flower_data: Array = []
+	var flower_count := rng.randi_range(10, 14)
+	for index in range(flower_count):
+		var angle := rng.randf_range(0.0, TAU)
+		var distance := sqrt(rng.randf_range(0.08, 0.92)) * radius * 0.88
+		var petal_color := tint.lerp(EchoNotes.color_for(rng.randi_range(0, 6)), rng.randf_range(0.12, 0.48))
+		flower_data.append({
+			"position": Vector2.RIGHT.rotated(angle) * distance,
+			"size": rng.randf_range(3.2, 5.2),
+			"color": petal_color,
 			"delay": rng.randf_range(0.0, 0.65),
 		})
 	return flower_data

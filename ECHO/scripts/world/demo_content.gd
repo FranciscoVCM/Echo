@@ -50,6 +50,7 @@ var _calm_hint_shown := false
 
 
 func _process(delta: float) -> void:
+	_update_vassal_camera_zoom()
 	if _built and is_instance_valid(player):
 		_update_calm_hint(delta)
 	if not _built or _dash_current_crossed or not is_instance_valid(player):
@@ -66,6 +67,33 @@ func _process(delta: float) -> void:
 	else:
 		_dash_hint_elapsed = 0.0
 		_hide_dash_current_hint()
+
+
+func _update_vassal_camera_zoom() -> void:
+	if not is_instance_valid(player):
+		return
+	if not is_instance_valid(vassal_b):
+		player.camera_area_zoom_out = 0.0
+		player.camera_focus_target = null
+		return
+	var distance := player.global_position.distance_to(vassal_b.global_position)
+	player.camera_area_zoom_out = 0.14 * (1.0 - smoothstep(700.0, VassalB.CAMERA_ZONE_RADIUS, distance))
+	var fov := get_tree().get_first_node_in_group("player_fov") as EchoFov
+	var focus_radius := VassalB.CAMERA_FOCUS_VISIBILITY_RADIUS
+	if fov != null:
+		focus_radius = minf(focus_radius, fov.vision_radius)
+	var is_visible := (
+		fov != null
+		and distance <= focus_radius
+		and fov.is_point_visible(vassal_b.global_position)
+	)
+	player.camera_focus_target = vassal_b if is_visible else null
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(player):
+		player.camera_area_zoom_out = 0.0
+		player.camera_focus_target = null
 
 
 func _show_dash_current_hint() -> void:

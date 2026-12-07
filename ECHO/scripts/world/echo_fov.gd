@@ -28,6 +28,7 @@ var _material: ShaderMaterial
 var _all_segments: Array = []
 var _segments: Array = []
 var _raised_rock_polygons: Array[PackedVector2Array] = []
+var _raised_rock_bounds: Array[Rect2] = []
 var _world_boundary := PackedVector2Array()
 var _filter_center := Vector2(INF, INF)
 var _world_polygon := PackedVector2Array()
@@ -53,8 +54,16 @@ func _ready() -> void:
 func set_world_segments(segments: Array, raised_rock_polygons: Array = [], outer_boundaries: Array = []) -> void:
 	_all_segments = segments
 	_raised_rock_polygons.clear()
+	_raised_rock_bounds.clear()
 	for polygon in raised_rock_polygons:
-		_raised_rock_polygons.append(polygon)
+		var rock: PackedVector2Array = polygon
+		_raised_rock_polygons.append(rock)
+		var bounds := Rect2()
+		if not rock.is_empty():
+			bounds = Rect2(rock[0], Vector2.ZERO)
+			for point in rock:
+				bounds = bounds.expand(point)
+		_raised_rock_bounds.append(bounds)
 	_world_boundary = PackedVector2Array()
 	var largest_area := 0.0
 	for boundary in outer_boundaries:
@@ -135,7 +144,8 @@ func _update_visibility() -> void:
 	# The polygon is in world space: only recompute after real movement, or when the view
 	# leaves the (padded) area it was computed for. Uploading it every frame is cheap.
 	var view := Rect2(view_min, view_max - view_min)
-	var unchanged := target_position.distance_squared_to(_last_position) < 4.0 and absf(_last_reach - vision_radius) < 4.0 and _all_segments.size() == _last_segment_count
+	var movement_threshold := 14.0 if vision_radius > 760.0 else 2.0
+	var unchanged := target_position.distance_squared_to(_last_position) < movement_threshold * movement_threshold and absf(_last_reach - vision_radius) < 4.0 and _all_segments.size() == _last_segment_count
 	if not unchanged:
 		_last_position = target_position
 		_last_canvas = canvas
@@ -159,29 +169,29 @@ func _recompute_polygon(origin: Vector2, view_min: Vector2, view_max: Vector2) -
 	query.collision_mask = WorldGeometry.VISION_LAYER
 	if target is CollisionObject2D:
 		query.exclude = [(target as CollisionObject2D).get_rid()]
+	var ray_count := 256 if vision_radius > 760.0 else RAY_COUNT
 	var polygon := PackedVector2Array()
-	polygon.resize(RAY_COUNT)
+	polygon.resize(ray_count)
 	query.from = origin
-	var nearby_rocks: Array[PackedVector2Array] = []
-	for rock in _raised_rock_polygons:
+	var nearby_rock_indices := PackedInt32Array()
+	for rock_index in range(_raised_rock_polygons.size()):
+		var rock := _raised_rock_polygons[rock_index]
 		if rock.size() < 3:
 			continue
-		var bounds := Rect2(rock[0], Vector2.ZERO)
-		for point in rock:
-			bounds = bounds.expand(point)
+		var bounds := _raised_rock_bounds[rock_index]
 		var closest := Vector2(
 			clampf(origin.x, bounds.position.x, bounds.end.x),
 			clampf(origin.y, bounds.position.y, bounds.end.y)
 		)
 		if origin.distance_to(closest) <= reach:
-			nearby_rocks.append(rock)
-	for index in range(RAY_COUNT):
-		var end := origin + Vector2.RIGHT.rotated(TAU * index / RAY_COUNT) * reach
+			nearby_rock_indices.append(rock_index)
+	for index in range(ray_count):
+		var end := origin + Vector2.RIGHT.rotated(TAU * index / ray_count) * reach
 		query.to = end
 		var hit := space.intersect_ray(query)
 		var wall_point: Vector2 = hit["position"] if not hit.is_empty() else end
 		var wall_distance := origin.distance_to(wall_point)
-		var rock_exit := _first_rock_far_edge(origin, end, wall_distance, nearby_rocks)
+		var rock_exit := _first_rock_far_edge(origin, end, wall_distance, nearby_rock_indices)
 		polygon[index] = origin + (end - origin).normalized() * rock_exit if rock_exit < wall_distance else wall_point
 	_world_polygon = polygon
 
@@ -190,10 +200,17 @@ func _first_rock_far_edge(
 	ray_start: Vector2,
 	ray_end: Vector2,
 	wall_distance: float,
-	nearby_rocks: Array[PackedVector2Array]
+	nearby_rock_indices: PackedInt32Array
 ) -> float:
 	var nearest_exit := wall_distance
-	for rock in nearby_rocks:
+	var ray_bounds := Rect2(
+		Vector2(minf(ray_start.x, ray_end.x), minf(ray_start.y, ray_end.y)),
+		Vector2(absf(ray_end.x - ray_start.x), absf(ray_end.y - ray_start.y))
+	).grow(1.0)
+	for rock_index in nearby_rock_indices:
+		if not ray_bounds.intersects(_raised_rock_bounds[rock_index], true):
+			continue
+		var rock := _raised_rock_polygons[rock_index]
 		var distances: Array[float] = []
 		for edge_index in range(rock.size()):
 			var intersection: Variant = Geometry2D.segment_intersects_segment(
@@ -218,15 +235,16 @@ func _first_rock_far_edge(
 
 func _upload(canvas: Transform2D, viewport_size: Vector2, origin: Vector2) -> void:
 	var count := mini(_world_polygon.size(), MAX_POLYGON_POINTS)
-	var screen_points := PackedVector2Array()
-	for index in range(count):
-		screen_points.append((canvas * _world_polygon[index]) / viewport_size)
 	if count == 0:
 		return
-	while screen_points.size() < MAX_POLYGON_POINTS:
-		screen_points.append(screen_points[screen_points.size() - 1])
 	var canvas_scale := canvas.basis_xform(Vector2(1.0, 0.0)).length()
-	_material.set_shader_parameter("visibility_points", screen_points)
+	var visibility_radii := PackedFloat32Array()
+	visibility_radii.resize(MAX_POLYGON_POINTS)
+	for index in range(count):
+		visibility_radii[index] = origin.distance_to(_world_polygon[index]) * canvas_scale
+	for index in range(count, MAX_POLYGON_POINTS):
+		visibility_radii[index] = visibility_radii[count - 1]
+	_material.set_shader_parameter("visibility_radii", visibility_radii)
 	_material.set_shader_parameter("point_count", count)
 	var boundary_count := _world_boundary.size()
 	var boundary_screen_points := PackedVector2Array()

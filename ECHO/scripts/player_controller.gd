@@ -42,6 +42,7 @@ const DASH_SWIPE_SOUND: AudioStream = preload("res://assets/audio/sfx/dash_swipe
 @export_range(0.0, 0.05, 0.002) var ping_release_zoom_in_strength := 0.012
 @export_range(0.0, 0.12, 0.002) var ping_full_charge_zoom_out_strength := 0.04
 @export_range(0.8, 1.0, 0.01) var ping_full_charge_zoom_out_threshold := 0.98
+var camera_area_zoom_out := 0.0
 var impact_feedback_strength := 0.0
 var impact_feedback_direction := Vector2.ZERO
 var impact_feedback_sequence := 0
@@ -52,6 +53,7 @@ var _impact_contact_normal := Vector2.ZERO
 var _impact_audio_player: AudioStreamPlayer2D
 var _dash_audio_player: AudioStreamPlayer2D
 var _camera: Camera2D
+var camera_focus_target: Node2D
 var _camera_follow_offset := Vector2.ZERO
 var _camera_base_zoom := Vector2.ONE
 var _last_camera_zoom := Vector2.ONE
@@ -144,6 +146,8 @@ func _process(delta: float) -> void:
 	if camera_movement_effects_enabled:
 		var lead_amount := smoothstep(0.04, 0.78, speed_ratio) * maximum_camera_lead
 		lead_target = velocity.normalized() * lead_amount
+	if is_instance_valid(camera_focus_target):
+		lead_target = camera_focus_target.global_position - global_position
 	_camera_follow_offset = _camera_follow_offset.lerp(
 		lead_target,
 		1.0 - exp(-delta / maxf(camera_lead_response, 0.001))
@@ -155,6 +159,7 @@ func _process(delta: float) -> void:
 	var ping_charge := _ping_emitter.ping_charge if _ping_emitter.ping_charging else 0.0
 	var target_zoom := 1.0 - movement_zoom_out_strength * speed_ratio
 	target_zoom += ping_charge_zoom_in_strength * ping_charge + _camera_zoom_impulse
+	target_zoom -= clampf(camera_area_zoom_out, 0.0, 0.2)
 	_camera_zoom_multiplier = lerpf(
 		_camera_zoom_multiplier,
 		target_zoom,

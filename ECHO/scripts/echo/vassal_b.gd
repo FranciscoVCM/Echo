@@ -1,10 +1,10 @@
 class_name VassalB
 extends Node2D
-## Vassal B (blue): seven note crystals (C D E F G A B) circle it like a ring of gems.
-## Ping B and it sings a melody, lighting each crystal as it sings. Repeat the melody by
+## Vassal C (cyan): seven note crystals (C D E F G A B) circle it like a ring of gems.
+## Ping C and it sings a melody, lighting each crystal as it sings. Repeat the melody by
 ## pinging the crystals' notes in order: a Ping reaches every crystal, but only the one of
 ## that colour registers (and lights up). Any wrong note (or right notes in the wrong order)
-## clearly resets it: red flash, a sour sound, B shakes; then B sings the melody again and,
+## clearly resets it: red flash, a sour sound, C shakes; then C sings the melody again and,
 ## after a short pause, you may ping again. Three phases, each melody one note longer.
 ## After the last one B is freed.
 
@@ -17,16 +17,19 @@ const INTERACTION_ID := "vassal_b_melody"
 const NPC_ID := "vassal_b"
 const MELODIES: Array = [[1, 4, 3], [1, 4, 3, 2], [1, 4, 3, 2, 5]]  # D G F / D G F E / D G F E A
 const CRYSTAL_COUNT := 7
+const CAMERA_ZONE_RADIUS := 1050.0
+const CAMERA_FOCUS_VISIBILITY_RADIUS := 397.0
+const COMPLETED_ZONE_VISION_RADIUS := 1300.0
 ## The crystals circle on a tilted ring (wider than tall, seen from above), close to B, so
 ## any Ping that reaches B reaches them too.
-const ORBIT_RADIUS := Vector2(168.0, 92.0)
-const ORBIT_SPEED := 0.75  # rad/s
+const ORBIT_RADIUS := Vector2(260.0, 142.0)
+const ORBIT_SPEED := 0.4  # rad/s
 const NOTE_INTERVAL := 0.85
 const FIRST_NOTE_DELAY := 0.7
 const RESET_PAUSE := 1.4  # after a mistake: the reset is shown before B sings again
 const PING_BUFFER := 2.0  # after B sings: no pinging yet, so the melody can sink in
 const LOCK_RADIUS := 1100.0
-const BODY_COLOR := Color(0.24, 0.5, 1.0)
+const BODY_COLOR := Color(0.0, 1.0, 1.0)
 const WRONG_COLOR := Color(1.0, 0.25, 0.25)
 
 var emitter: PingEmitter
@@ -56,9 +59,9 @@ func _ready() -> void:
 	y_sort_enabled = true  # crystals behind B (top of the ring) are drawn behind it
 	body = VassalBody.new()
 	body.name = "Body"
-	body.letter = "B"
+	body.letter = "C"
 	body.base_color = BODY_COLOR
-	body.radius = 58.0
+	body.radius = 116.0
 	body.awake = false
 	body.glow = 0.15
 	body.extra_draw = _draw_on_body
@@ -90,6 +93,18 @@ func melody() -> Array:
 
 func is_freed() -> bool:
 	return state == State.FREED
+
+
+func is_inside_camera_zone(at: Vector2) -> bool:
+	return at.distance_to(global_position) <= CAMERA_ZONE_RADIUS
+
+
+func complete_immediately() -> void:
+	if state == State.FREED:
+		return
+	phase = MELODIES.size()
+	step = 0
+	_free()
 
 
 func crystal_for(degree: int) -> NoteCrystal:
@@ -263,9 +278,9 @@ func _free() -> void:
 	for index in range(crystals.size()):
 		get_tree().create_timer(0.14 * index).timeout.connect(crystals[index].ring.bind(-8.0))
 	EchoMarker.spawn(global_position, BODY_COLOR, 140.0, get_tree(), true)
-	var grading := get_tree().get_first_node_in_group("color_grading") as ColorGrading
-	if grading != null:
-		grading.add_local_color_return("vassal_b", global_position, BODY_COLOR, 900.0, 1.0)
+	var color_bloom := get_tree().get_first_node_in_group("color_bloom") as ColorBloom
+	if color_bloom != null:
+		color_bloom.restore_vassal_area(global_position, BODY_COLOR, "vassal_b", 900.0)
 	var logger := _logger()
 	if logger != null and _tracking_started:
 		logger.call("record_interaction_finished", INTERACTION_ID, [NPC_ID])
@@ -320,13 +335,8 @@ func _melody_names() -> String:
 # --- Drawing -------------------------------------------------------------------------------
 
 func _draw() -> void:
-	# The ring the crystals travel on (flattened, seen from above).
-	draw_set_transform(Vector2(0.0, 20.0), 0.0, Vector2(1.0, ORBIT_RADIUS.y / ORBIT_RADIUS.x))
-	var ring_alpha := 0.10 + (0.12 if state != State.ASLEEP else 0.0)
-	draw_arc(Vector2.ZERO, ORBIT_RADIUS.x, 0.0, TAU, 96, Color(0.6, 0.75, 1.0, ring_alpha), 2.0, true)
 	if _wrong > 0.0:
-		draw_arc(Vector2.ZERO, ORBIT_RADIUS.x + 30.0 * (1.0 - _wrong), 0.0, TAU, 96, Color(WRONG_COLOR, 0.7 * _wrong), 5.0, true)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		draw_arc(Vector2.ZERO, body.radius + 30.0 * (1.0 - _wrong), 0.0, TAU, 96, Color(WRONG_COLOR, 0.7 * _wrong), 5.0, true)
 	if _beam > 0.0 and is_instance_valid(_beam_crystal):
 		var to := _beam_crystal.position + Vector2(0.0, -40.0)
 		draw_line(Vector2.ZERO, to, Color(_beam_crystal.color, 0.55 * _beam), 6.0 * _beam + 1.0, true)

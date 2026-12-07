@@ -680,7 +680,13 @@ func _update_demo_fog(delta: float) -> void:
 		target_opacity = 0.97
 	target_vision += _dark_ping_vision_bonus(target_opacity)
 	var blend := 1.0 - exp(-delta * 2.0)
-	fov.vision_radius = lerpf(fov.vision_radius, target_vision, blend)
+	var demo_vassal_c := _nearby_demo_vassal_c()
+	if demo_vassal_c != null and demo_vassal_c.is_freed():
+		target_vision = VassalB.COMPLETED_ZONE_VISION_RADIUS
+		# Keep the completed zone radius fixed to avoid repeated long raycasts while it grows.
+		fov.vision_radius = target_vision
+	else:
+		fov.vision_radius = lerpf(fov.vision_radius, target_vision, blend)
 	fov.fog_opacity = lerpf(fov.fog_opacity, target_opacity, blend)
 
 
@@ -847,6 +853,8 @@ func _input(event: InputEvent) -> void:
 		return
 	if not (event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_B):
 		return
+	if _nearby_demo_vassal_c() != null:
+		return
 	if _debug_chords_enabled:
 		return
 	_debug_chords_enabled = true
@@ -890,6 +898,8 @@ func on_vassal_completed(letter: String) -> void:
 	_game.free_vassal(letter)
 	_update_grading(true)
 	var vassal: VassalBody = vassals[letter]
+	if letter in VASSAL_COLORS:
+		bloom.restore_vassal_area(vassal.global_position, VASSAL_COLORS[letter], "vassal_%s" % letter, 900.0)
 	EchoMarker.spawn(vassal.global_position, VASSAL_COLORS[letter], 90.0, get_tree(), true)
 	companion.on_vassal_completed(letter)
 	var color_name: String = {"C": "o ciano", "M": "o magenta", "Y": "o amarelo"}[letter]
@@ -1331,6 +1341,12 @@ func resume_after_ending() -> void:
 # --- Input ------------------------------------------------------------------------------
 
 func _unhandled_input(event: InputEvent) -> void:
+	if demo_mode and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_B:
+		var demo_vassal_c := _nearby_demo_vassal_c()
+		if demo_vassal_c != null:
+			demo_vassal_c.complete_immediately()
+			get_viewport().set_input_as_handled()
+			return
 	if demo_mode and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F10:
 		var playtest_logger := get_node_or_null("/root/PlaytestLogger")
 		if playtest_logger != null:
@@ -1362,6 +1378,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	else:
 		return
 	get_viewport().set_input_as_handled()
+
+
+func _nearby_demo_vassal_c() -> VassalB:
+	if not demo_mode or not is_instance_valid(player):
+		return null
+	var candidate := get_tree().get_first_node_in_group("vassal_b") as VassalB
+	if candidate == null or not candidate.is_inside_camera_zone(player.global_position):
+		return null
+	return candidate
 
 
 func _show_demo_reset_confirmation() -> void:

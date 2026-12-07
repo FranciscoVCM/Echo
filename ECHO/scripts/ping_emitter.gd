@@ -72,7 +72,6 @@ var _ping_charge_elapsed := 0.0
 var _ping_animation_time := -1.0
 var _tone_samples: Array[AudioStream] = []
 var _chord_samples: Array[AudioStream] = []
-var _held_note_key := -1
 var _recent_relay_chains: Dictionary = {}
 var _relay_memory_cleanup_remaining := 0.0
 @onready var _tone_preview_player: Node = get_node_or_null("TonePreview")
@@ -136,10 +135,6 @@ func _physics_process(delta: float) -> void:
 	else:
 		cooldown_opacity = 1.0
 	var e_pressed := (Input.is_action_pressed("echo_ping") if InputMap.has_action("echo_ping") else Input.is_physical_key_pressed(KEY_E)) and input_enabled
-	# A note key (1-8) picks its note AND pings like E: hold it to charge, release to send.
-	if _held_note_key >= 0 and not _is_note_key_down(_held_note_key):
-		_held_note_key = -1
-	e_pressed = e_pressed or (_held_note_key >= 0 and input_enabled)
 	if not listen_for_input:
 		ping_charging = false
 		ping_charge = 0.0
@@ -185,12 +180,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			for index in range(tone_count):
 				var action_name := "echo_note_%d" % (index + 1)
 				if InputMap.has_action(action_name) and event.is_action_pressed(action_name):
-					_select_note_key(index)
+					_select_ping_tone(index)
 					get_viewport().set_input_as_handled()
 					break
 			# Key 8 selects C5 when this project has no rebindable action for it.
 			if tone_count >= 8 and not InputMap.has_action("echo_note_8") and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_8:
-				_select_note_key(7)
+				_select_ping_tone(7)
 				get_viewport().set_input_as_handled()
 		return
 	if event is InputEventMouseButton and event.pressed:
@@ -205,25 +200,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if key_code < KEY_1 or key_code > KEY_8:
 			key_code = event.keycode
 		if key_code >= KEY_1 and key_code < KEY_1 + tone_count:
-			_select_note_key(key_code - KEY_1)
+			_select_ping_tone(key_code - KEY_1)
 			get_viewport().set_input_as_handled()
-
-
-## A note key selects its note and starts a ping (charged while the key is held), exactly like E.
-## The selection preview is skipped when the ping will sound anyway; it only plays while a ping is on cooldown.
-func _select_note_key(index: int) -> void:
-	ping_tone_index = posmod(index, tone_count)
-	ping_tone_changed.emit(ping_tone_index, ping_tone_name, ping_tone_frequency)
-	_held_note_key = ping_tone_index
-	if ping_cooldown_remaining > 0.0 and not ping_charging:
-		_play_tone_preview()
-
-
-func _is_note_key_down(index: int) -> bool:
-	var action_name := "echo_note_%d" % (index + 1)
-	if InputMap.has_action(action_name):
-		return Input.is_action_pressed(action_name)
-	return Input.is_physical_key_pressed(KEY_1 + index as Key)
 
 
 func _change_ping_tone(step: int) -> void:
@@ -235,8 +213,10 @@ func _select_ping_tone(index: int) -> void:
 	ping_tone_changed.emit(ping_tone_index, ping_tone_name, ping_tone_frequency)
 	_play_tone_preview()
 
-
 func _play_tone_preview() -> void:
+	if not ping_cooldown_remaining:
+		emit_ping(false, minimum_ping_range, 0.1)
+	play_note_preview(-1)  # -1 = current tone, as a chord when chord tones are set 
 	play_note_preview(-1)  # -1 = current tone, as a chord when chord tones are set
 
 

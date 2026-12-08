@@ -30,8 +30,6 @@ var _depth_obstacle_visuals: Array[Node2D] = []
 var _depth_contour_visuals: Array[Node2D] = []
 var _water_body: StaticBody2D
 var _vision_body: StaticBody2D
-
-
 func build(layout: Array) -> void:
 	z_index = -10
 	regions.clear()
@@ -338,8 +336,7 @@ func _build_vision_collision() -> void:
 			var next_offset: Vector2 = edge_offsets[(index + 1) % loop.size()]
 			if offset != next_offset:
 				_add_vision_segment(edge_finish + offset, edge_finish + next_offset)
-	for polygon in _rock_polygons:
-		_add_segment_polygon(_vision_body, polygon, Vector2.UP * OBSTACLE_EXTRUSION_HEIGHT)
+	# Raised rock tops are handled as visible surfaces by EchoFov; rays stop at their far edge.
 
 
 func _add_segment_polygon(body: StaticBody2D, polygon: PackedVector2Array, offset: Vector2) -> void:
@@ -368,13 +365,22 @@ func _add_vision_segment(point_a: Vector2, point_b: Vector2) -> void:
 func add_dynamic_obstacle(polygon: PackedVector2Array) -> void:
 	hole_loops.append(polygon)
 	_rock_polygons.append(polygon)
-	_add_segment_polygon(_vision_body, polygon, Vector2.UP * OBSTACLE_EXTRUSION_HEIGHT)
 	for index in range(polygon.size()):
 		_add_segment(polygon[index], polygon[(index + 1) % polygon.size()])
 	var shape := CollisionPolygon2D.new()
 	shape.polygon = polygon
 	_body.add_child(shape)
 	_add_rock_chunks(polygon)
+
+
+func get_vision_rock_polygons() -> Array[PackedVector2Array]:
+	var projected: Array[PackedVector2Array] = []
+	for polygon in _rock_polygons:
+		var top := PackedVector2Array()
+		for point in polygon:
+			top.append(point + Vector2.UP * OBSTACLE_EXTRUSION_HEIGHT)
+		projected.append(top)
+	return projected
 
 
 # --- Queries ----------------------------------------------------------------------------
@@ -513,10 +519,13 @@ func _rebuild_drawing() -> void:
 
 
 func _add_rock_chunks(polygon: PackedVector2Array) -> void:
+	if polygon.size() < 3:
+		return
 	if polygon.size() >= 3 and depth_sort_parent != null:
 		var visual := EXTRUDED_OBSTACLE_SCRIPT.new() as Node2D
 		visual.set("extrusion_height", OBSTACLE_EXTRUSION_HEIGHT)
 		visual.call("configure", polygon)
+		visual.add_to_group("fov_culled_visuals")
 		depth_sort_parent.add_child(visual)
 		_depth_obstacle_visuals.append(visual)
 	elif polygon.size() >= 3:

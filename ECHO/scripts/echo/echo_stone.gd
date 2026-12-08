@@ -35,12 +35,12 @@ const RING_DISTANCE := 170.0
 
 func receive_ping_wave(wave: PingWave) -> void:
 	# Only when you call right next to it, so it doesn't ring every time you call the vassal.
-	if wave.is_echo() or wave.global_position.distance_to(global_position) > RING_DISTANCE:
+	if wave.get_origin_kind() != PingWave.Origin.PLAYER or wave.global_position.distance_to(global_position) > RING_DISTANCE:
 		return
 	_ring = 1.0
 	rung.emit(self)
 	_voice.stream = EchoNotes.voice_stream(note)
-	_voice.pitch_scale = 0.5
+	_voice.pitch_scale = 1.0
 	_voice.volume_db = -9.0
 	_voice.play()
 

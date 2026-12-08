@@ -8,6 +8,11 @@ const WALK_COLLISION_MASK := 2 | WorldGeometry.WATER_LAYER
 
 @export var consumes_ping := true
 @export var interaction_id := ""
+@export_group("Accepted Ping Sources")
+## Current interactions accept player Pings by default. Other origins are explicit opt-ins.
+@export var accept_player_pings := true
+@export var accept_blob_pings := false
+@export var accept_world_object_pings := false
 
 var blob: EchoBlob
 var player: PlayerController
@@ -30,8 +35,8 @@ func _ready() -> void:
 	progress_total = maxi(get_required_progress(), 1)
 	blob.intercept_interaction_pings = consumes_ping
 	blob.set_interaction_progress(progress_total, progress_done)
-	if consumes_ping and not blob.interaction_ping_wave_received.is_connected(_on_ping_wave):
-		blob.interaction_ping_wave_received.connect(_on_ping_wave)
+	if consumes_ping and not blob.interaction_ping_wave_received.is_connected(_dispatch_ping_wave):
+		blob.interaction_ping_wave_received.connect(_dispatch_ping_wave)
 
 
 func get_required_progress() -> int:
@@ -49,6 +54,21 @@ func _resolve_context() -> void:
 
 func _on_ping_wave(_wave: PingWave) -> void:
 	pass
+
+
+func _dispatch_ping_wave(wave: PingWave) -> void:
+	if wave == null:
+		return
+	var accepted := false
+	match wave.get_origin_kind():
+		PingWave.Origin.PLAYER:
+			accepted = accept_player_pings
+		PingWave.Origin.BLOB:
+			accepted = accept_blob_pings
+		PingWave.Origin.WORLD_OBJECT:
+			accepted = accept_world_object_pings
+	if accepted:
+		_on_ping_wave(wave)
 
 
 func _advance_progress(feedback_strength: float = 0.55) -> void:

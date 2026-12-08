@@ -8,17 +8,21 @@ extends BlobInteraction
 @export_range(60.0, 240.0, 10.0) var lane_margin := 32.0
 @export_range(6.0, 40.0, 2.0) var exit_margin := 14.0
 @export_range(0.1, 2.0, 0.1) var full_charge_pause := 0.8
+@export_range(30.0, 240.0, 10.0) var route_tether_distance := 90.0
+@export_range(80.0, 400.0, 10.0) var route_recovery_speed := 230.0
 
 var _behavior_time := 0.0
 var _dash_target_index := 1
 var _dash_charge_elapsed := 0.0
 var _dash_full_charge_remaining := 0.8
 var _player_dash_sequence := 0
+var _player_dash_start_position := Vector2.ZERO
 var _player_dash_start_axis := 0.0
 var _player_dash_charge := 0.0
 var _player_dash_direction_sign := 0
 var _player_dash_deadline := -1.0
 var _player_dash_pending := false
+var _player_dash_crossed_current := false
 var _last_player_cross_direction := 0
 
 
@@ -51,12 +55,27 @@ func _physics_process(delta: float) -> void:
 		_step_blob_charge(delta)
 	else:
 		blob.velocity = Vector2.ZERO
+		if _recover_blob_to_route(delta):
+			return
 		blob.collision_mask = WALK_COLLISION_MASK
 		current_zone.push_body(blob, false, delta)
 		if not current_zone.contains(blob.global_position):
 			blob.collision_mask = 0
 		if blob.dash_cooldown_remaining <= 0.0:
 			_begin_blob_charge()
+
+
+func _recover_blob_to_route(delta: float) -> bool:
+	if waypoints.size() < 2:
+		return false
+	var nearest_point := Geometry2D.get_closest_point_to_segment(blob.global_position, waypoints[0], waypoints[1])
+	var offset := nearest_point - blob.global_position
+	if offset.length() <= route_tether_distance:
+		return false
+	blob.collision_mask = WALK_COLLISION_MASK
+	blob.velocity = offset.normalized() * route_recovery_speed
+	blob.move_and_slide()
+	return true
 
 
 func _setup_dash_loop() -> void:
@@ -183,30 +202,35 @@ func _player_blocks_dash_path(start: Vector2, finish: Vector2) -> bool:
 func _update_player_dash_crossing() -> void:
 	if player.dash_sequence != _player_dash_sequence:
 		_player_dash_sequence = player.dash_sequence
-		_player_dash_start_axis = _axis_coordinate(player.global_position)
+		_player_dash_start_position = player.dash_origin_position
+		_player_dash_start_axis = _axis_coordinate(_player_dash_start_position)
 		_player_dash_charge = player.dash_charge
 		_player_dash_direction_sign = int(signf(player.dash_direction.dot(current_zone.direction.normalized())))
 		_player_dash_deadline = _behavior_time + player.current_dash_duration + 0.2
-		if _is_in_lane(player.global_position):
+		_player_dash_crossed_current = false
+		if _is_in_lane(_player_dash_start_position):
 			_start_interaction_tracking()
 		_player_dash_pending = (
 			_player_dash_charge >= current_zone.minimum_dash_charge_to_pass
 			and _player_dash_direction_sign != 0
-			and _is_in_lane(player.global_position)
+			and _is_in_lane(_player_dash_start_position)
 		)
 	if not _player_dash_pending:
-		return
-	if _behavior_time > _player_dash_deadline:
-		_player_dash_pending = false
 		return
 	if _crossed_zone(
 		_player_dash_start_axis,
 		_axis_coordinate(player.global_position),
 		_player_dash_direction_sign,
+		_player_dash_start_position,
 		player.global_position
 	):
+		_player_dash_crossed_current = true
+	if _player_dash_crossed_current and not player.dash_active:
 		_player_dash_pending = false
 		_register_player_crossing(_player_dash_direction_sign)
+		return
+	if _behavior_time > _player_dash_deadline:
+		_player_dash_pending = false
 
 
 func _axis_coordinate(point: Vector2) -> float:
@@ -218,13 +242,15 @@ func _is_in_lane(point: Vector2) -> bool:
 	return absf((point - current_zone.global_position).dot(across)) <= current_zone.size.x * 0.5 + lane_margin
 
 
-func _crossed_zone(start_axis: float, finish_axis: float, direction_sign: int, finish_position: Vector2) -> bool:
-	if direction_sign == 0 or not _is_in_lane(finish_position):
+func _crossed_zone(start_axis: float, finish_axis: float, direction_sign: int, start_position: Vector2, finish_position: Vector2) -> bool:
+	if direction_sign == 0 or not _is_in_lane(start_position) or not _is_in_lane(finish_position):
 		return false
-	var half_thickness := current_zone.size.y * 0.5
-	var start_is_before_zone := start_axis * direction_sign <= -(half_thickness - 4.0)
-	var finish_is_beyond_zone := finish_axis * direction_sign >= half_thickness + exit_margin
-	return start_is_before_zone and finish_is_beyond_zone
+	# Accept a dash that starts against or within the current and exits its far edge.
+	# Requiring the actual exit prevents a charged dash that only touches the band from counting.
+	var exit_boundary := current_zone.size.y * 0.5 + exit_margin
+	var started_before_exit := start_axis * direction_sign < exit_boundary
+	var finished_past_exit := finish_axis * direction_sign >= exit_boundary
+	return started_before_exit and finished_past_exit
 
 
 func _register_player_crossing(direction_sign: int) -> void:

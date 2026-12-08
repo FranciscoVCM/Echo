@@ -2,11 +2,24 @@ class_name DemoContent
 extends Node2D
 ## Builds the standalone interaction showcase without touching story progress.
 
+signal all_interactions_completed
+## Vassal B was freed: the demo ends. `all_done` = every other interaction is solved too.
+signal vassal_freed(all_done: bool)
+
 const EXTRUDED_OBSTACLE_SCRIPT: Script = preload("res://scripts/world/extruded_world_obstacle.gd")
 const INVITATION_FLOWER_TEXTURE: Texture2D = preload("res://assets/images/demo_flower.png")
-const DEMO_INTERACTION_COUNT := 8
-
-const ENDING_SCREEN = preload("res://scripts/ui/ending_screen.gd")
+const DEMO_INTERACTION_COUNT := 9
+## The slow-approach blob: no tutorial, a hint only after it rolled away a few times
+## (or after a while near it without success).
+const CALM_HINT_AFTER_FLEES := 2
+const CALM_HINT_AFTER_SECONDS := 25.0
+const CALM_HINT_RADIUS := 420.0
+## The hint is only a nudge: it fades after a few seconds (or once you are already walking slowly near the blob).
+const CALM_HINT_VISIBLE_SECONDS := 6.0
+const CALM_HINT_SLOW_SECONDS := 1.5
+const DASH_CURRENT_HINT_POSITION := Vector2(2550.0, 1200.0)
+const DASH_CURRENT_HINT_RADIUS := 150.0
+const DASH_CURRENT_HINT_DELAY := 7.0
 
 var creatures: Node2D
 var geometry: WorldGeometry
@@ -18,9 +31,96 @@ var _labels_visible := false
 var _built := false
 var _completed_interactions: Dictionary = {}
 var _interaction_counter: Label
+var _completion_sequence_started := false
+var _dash_current_interaction: BlobDashCurrentInteraction
+var _dash_hint_canvas: CanvasLayer
+var _dash_hint_label: Label
+var _dash_hint_elapsed := 0.0
+var _dash_hint_shown := false
+var _dash_current_crossed := false
+var _dash_hint_tween: Tween
 
 var freed_blobs: int = 0
 var total_blobs: int = 0
+var vassal_b: VassalB
+
+var _calm_blob: EchoBlob
+var _calm_was_fleeing := false
+var _calm_flees := 0
+var _calm_near_time := 0.0
+var _calm_hint_label: Label
+var _calm_hint_shown := false
+var _calm_hint_done := false
+var _calm_hint_visible_time := 0.0
+var _calm_slow_time := 0.0
+
+
+func _process(delta: float) -> void:
+	_update_vassal_camera_zoom()
+	if _built and is_instance_valid(player):
+		_update_calm_hint(delta)
+	if not _built or _dash_current_crossed or not is_instance_valid(player):
+		return
+	if is_instance_valid(_dash_current_interaction) and _dash_current_interaction.progress_done > 0:
+		_dash_current_crossed = true
+		_dash_hint_elapsed = 0.0
+		_hide_dash_current_hint()
+		return
+	if player.global_position.distance_to(DASH_CURRENT_HINT_POSITION) <= DASH_CURRENT_HINT_RADIUS:
+		_dash_hint_elapsed += delta
+		if _dash_hint_elapsed >= DASH_CURRENT_HINT_DELAY and not _dash_hint_shown:
+			_show_dash_current_hint()
+	else:
+		_dash_hint_elapsed = 0.0
+		_hide_dash_current_hint()
+
+
+func _update_vassal_camera_zoom() -> void:
+	if not is_instance_valid(player):
+		return
+	if not is_instance_valid(vassal_b):
+		player.camera_area_zoom_out = 0.0
+		player.camera_focus_target = null
+		return
+	var distance := player.global_position.distance_to(vassal_b.global_position)
+	player.camera_area_zoom_out = 0.14 * (1.0 - smoothstep(700.0, VassalB.CAMERA_ZONE_RADIUS, distance))
+	var fov := get_tree().get_first_node_in_group("player_fov") as EchoFov
+	var focus_radius := VassalB.CAMERA_FOCUS_VISIBILITY_RADIUS
+	if fov != null:
+		focus_radius = minf(focus_radius, fov.vision_radius)
+	var is_visible := (
+		fov != null
+		and distance <= focus_radius
+		and fov.is_point_visible(vassal_b.global_position)
+	)
+	player.camera_focus_target = vassal_b if is_visible else null
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(player):
+		player.camera_area_zoom_out = 0.0
+		player.camera_focus_target = null
+
+
+func _show_dash_current_hint() -> void:
+	if not is_instance_valid(_dash_hint_label):
+		return
+	_dash_hint_shown = true
+	_dash_hint_label.visible = true
+	if _dash_hint_tween != null:
+		_dash_hint_tween.kill()
+	_dash_hint_tween = create_tween()
+	_dash_hint_tween.tween_property(_dash_hint_label, "modulate:a", 1.0, 1.0)
+
+
+func _hide_dash_current_hint() -> void:
+	if not is_instance_valid(_dash_hint_label) or not _dash_hint_shown:
+		return
+	_dash_hint_shown = false
+	_dash_hint_tween.kill()
+	_dash_hint_tween = create_tween()
+	_dash_hint_tween.tween_property(_dash_hint_label, "modulate:a", 0.0, 0.35)
+	_dash_hint_tween.tween_callback(_dash_hint_label.hide)
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_L:
@@ -44,6 +144,8 @@ func build() -> void:
 	_spawn_dash_current()
 	_spawn_long_ping_blob()
 	_spawn_same_wave_angle()
+	_spawn_calm_approach()
+	_spawn_vassal_b()
 	register_blob_signals()
 	queue_redraw()
 
@@ -135,7 +237,8 @@ func _spawn_guidance_blob() -> void:
 			"reference_duration": 3.8,
 			"forget_radius": 600.0,
 			"allow_dark_navigation": true,
-			"finish_on_dark_exit": true,
+			"finish_on_dark_exit": false,
+			"safe_zone_radius": 125.0,
 			"destination": destination,
 		},
 	})
@@ -162,10 +265,12 @@ func _spawn_dash_current() -> void:
 	var zone := currents[0]
 	zone.bidirectional = true
 	zone.minimum_dash_charge_to_pass = 0.75
+	zone.add_dash_barrier()
+	player.dash_barrier_zone = zone
 	var flow := zone.direction.normalized()
 	var start := zone.global_position - flow * 200.0
 	var finish := zone.global_position + flow * 200.0
-	_make_blob(start, 6, "NOTE", 28.0, {
+	var blob := _make_blob(start, 6, "NOTE", 28.0, {
 		"interaction_id": "dash_current",
 		"interaction_config": {
 			"current_zone": zone,
@@ -173,7 +278,26 @@ func _spawn_dash_current() -> void:
 			"dash_required_crossings": 2,
 		},
 	})
+	_dash_current_interaction = blob.get_node_or_null("Interaction") as BlobDashCurrentInteraction
+	_create_dash_current_hint()
 	_add_label(Vector2(1225.0, -125.0), "06 · DASH WITH ME")
+
+
+func _create_dash_current_hint() -> void:
+	_dash_hint_canvas = CanvasLayer.new()
+	_dash_hint_canvas.name = "DashCurrentTutorialHint"
+	_dash_hint_canvas.layer = 100
+	add_child(_dash_hint_canvas)
+	_dash_hint_label = Label.new()
+	_dash_hint_label.text = "Hold Spacebar to pierce the air"
+	_dash_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_dash_hint_label.set_anchors_preset(Control.PRESET_CENTER)
+	_dash_hint_label.position = Vector2(-270.0, 45.0)
+	_dash_hint_label.size = Vector2(540.0, 40.0)
+	_dash_hint_label.modulate.a = 0.0
+	_dash_hint_label.visible = false
+	_dash_hint_label.add_theme_font_size_override("font_size", 18)
+	_dash_hint_canvas.add_child(_dash_hint_label)
 
 func _spawn_long_ping_blob() -> void:
 	var center := Vector2(1250.0, 1080.0)
@@ -212,6 +336,102 @@ func _spawn_same_wave_angle() -> void:
 		group.draw_links = true
 		_track_group_completion(blobs, "same_wave_angle")
 	_add_label(Vector2(-65.0, -330.0), "08 · ONE PING, THREE BLOBS")
+
+func _spawn_calm_approach() -> void:
+	var markers: Dictionary = geometry.region_data("demo")["markers"]
+	_calm_blob = _make_blob(markers["calm_approach"], 2, "NOTE", 28.0, {
+		"singer": true,
+		"call_interval": 6.0,
+		"interaction_id": "calm_approach",
+	})
+	_calm_hint_label = _make_hint_label("CalmApproachHint", "Hold Shift to move gently")
+	_add_label(markers["calm_approach"] + Vector2(0.0, -150.0), "09 · SLOW STEPS")
+
+
+func _update_calm_hint(delta: float) -> void:
+	if not is_instance_valid(_calm_blob) or _calm_blob.state == EchoBlob.State.FREED:
+		if _calm_hint_shown:
+			_fade_hint(_calm_hint_label, false)
+			_calm_hint_shown = false
+		_calm_hint_done = true
+		return
+	if _calm_hint_shown:
+		_calm_hint_visible_time += delta
+		var slow_held := Input.is_action_pressed("echo_slow") if InputMap.has_action("echo_slow") else Input.is_physical_key_pressed(KEY_SHIFT)
+		_calm_slow_time = _calm_slow_time + delta if slow_held else 0.0
+		if _calm_hint_visible_time >= CALM_HINT_VISIBLE_SECONDS or _calm_slow_time >= CALM_HINT_SLOW_SECONDS:
+			_fade_hint(_calm_hint_label, false)
+			_calm_hint_shown = false
+			_calm_hint_done = true
+		return
+	if _calm_hint_done:
+		return
+	var fleeing := bool(_calm_blob.get("_fleeing"))
+	if fleeing and not _calm_was_fleeing:
+		_calm_flees += 1
+	_calm_was_fleeing = fleeing
+	if player.global_position.distance_to(_calm_blob.global_position) <= CALM_HINT_RADIUS:
+		_calm_near_time += delta
+	if not _calm_hint_shown and (_calm_flees >= CALM_HINT_AFTER_FLEES or _calm_near_time >= CALM_HINT_AFTER_SECONDS):
+		_calm_hint_shown = true
+		_fade_hint(_calm_hint_label, true)
+		var logger := get_node_or_null("/root/PlaytestLogger")
+		if logger != null:
+			logger.call("record_event", "hint_shown", {"hint": "slow_walk", "flees": _calm_flees, "seconds_near": snappedf(_calm_near_time, 0.1)})
+
+
+func _make_hint_label(label_name: String, text: String) -> Label:
+	var canvas := CanvasLayer.new()
+	canvas.name = label_name + "Layer"
+	canvas.layer = 100
+	add_child(canvas)
+	var label := Label.new()
+	label.name = label_name
+	label.text = text
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.set_anchors_preset(Control.PRESET_CENTER)
+	label.position = Vector2(-270.0, 45.0)
+	label.size = Vector2(540.0, 40.0)
+	label.modulate.a = 0.0
+	label.visible = false
+	label.add_theme_font_size_override("font_size", 18)
+	canvas.add_child(label)
+	return label
+
+
+func _fade_hint(label: Label, show: bool) -> void:
+	if not is_instance_valid(label):
+		return
+	if show:
+		label.visible = true
+	var tween := create_tween()
+	tween.tween_property(label, "modulate:a", 1.0 if show else 0.0, 1.0 if show else 0.35)
+	if not show:
+		tween.tween_callback(func() -> void:
+			if is_instance_valid(label):
+				label.visible = false
+		)
+
+
+func _spawn_vassal_b() -> void:
+	var markers: Dictionary = geometry.region_data("demo")["markers"]
+	vassal_b = VassalB.new()
+	vassal_b.name = "VassalB"
+	vassal_b.position = markers["vassal_b"]
+	vassal_b.player = player
+	vassal_b.emitter = player.get_node_or_null("PingEmitter") as PingEmitter
+	creatures.add_child(vassal_b)
+	vassal_b.freed.connect(_on_vassal_b_freed)
+	total_blobs += 1
+	_add_label(markers["vassal_b"] + Vector2(0.0, -330.0), "VASSAL B · REPEAT THE SONG")
+
+
+func _on_vassal_b_freed(_vassal: VassalB) -> void:
+	_record_freed_blob()
+	await get_tree().create_timer(3.2).timeout
+	if is_inside_tree():
+		vassal_freed.emit(are_all_interactions_completed())
+
 
 func _make_blob(at: Vector2, note: int, need: String, radius: float, extras: Dictionary = {}) -> EchoBlob:
 	var data := {
@@ -280,8 +500,7 @@ func _mark_interaction_completed(interaction_key: String) -> void:
 	_completed_interactions[interaction_key] = true
 	_refresh_interaction_counter()
 	if are_all_interactions_completed():
-		print("All interactions completed!")
-		restore_entire_world()
+		_start_completion_sequence()
 
 
 func _refresh_interaction_counter() -> void:
@@ -313,13 +532,17 @@ func _draw() -> void:
 
 #Ending schenenigans
 func are_all_interactions_completed() -> bool:
-	# for completed in _completed_interactions.values():
-	# 	if not completed:
-	# 		return false
-	if _completed_interactions.size() >= total_blobs:
-		return true
+	return _completed_interactions.size() >= DEMO_INTERACTION_COUNT
 
-	return false
+
+func _start_completion_sequence() -> void:
+	if _completion_sequence_started:
+		return
+	_completion_sequence_started = true
+	restore_entire_world()
+	await get_tree().create_timer(ColorGrading.LOCAL_COLOR_RETURN_DURATION + 0.35).timeout
+	if is_inside_tree():
+		all_interactions_completed.emit()
 
 func register_blob_signals() -> void:
 	for blob in creatures.get_children():
@@ -327,13 +550,22 @@ func register_blob_signals() -> void:
 			if not blob.freed.is_connected(_on_blob_freed):
 				blob.freed.connect(_on_blob_freed)
 		elif blob is EchoBlobGroup:
-			if not blob.resolved.is_connected(_on_blob_freed):
-				blob.resolved.connect(_on_blob_freed)
+			if not blob.resolved.is_connected(_on_blob_group_resolved):
+				blob.resolved.connect(_on_blob_group_resolved)
 
-func _on_blob_freed() -> void:
+func _on_blob_freed(_blob: EchoBlob) -> void:
+	_record_freed_blob()
+
+
+func _on_blob_group_resolved(_group: EchoBlobGroup) -> void:
+	_record_freed_blob()
+
+
+func _record_freed_blob() -> void:
 	freed_blobs += 1
-
-	print("Liberated blobs: ", freed_blobs)
+	var particles := get_tree().get_first_node_in_group("ambient_particles")
+	if particles != null and total_blobs > 0:
+		particles.call("set_progress", float(freed_blobs) / float(total_blobs))
 
 
 

@@ -62,6 +62,41 @@ Current interaction IDs:
 | `dash_current` | `BlobDashCurrentInteraction`: cross a current with charged dashes while the blob demonstrates it. |
 | `long_ping` | `BlobLongPingInteraction`: respond to a blob with a fully charged Ping. |
 | `same_wave_angle` | `EchoBlobGroup.SAME_WAVE`: find a position where one Ping reaches all group members. |
+| `calm_approach` | `EchoBlob.Need.NERVOUS`: come close slowly (Shift) and stay calm beside it, then call its note. Moving fast nearby makes it roll away. |
+
+## Vassal B (end of the demo)
+
+South of the dark caves is Vassal B's hall (`VassalB`, `scripts/echo/vassal_b.gd`). Seven note crystals (`NoteCrystal`, one per colour; both Cs count as C) circle close around it like a ring of gems. Each note uses its own frame in `assets/images/crystal.png`.
+
+- Ping B and it sings a melody, lighting each crystal as it sings. Then a 2 s pause (a closing ring around B), then it's your turn (a soft pulse). No pinging while it sings or during the pause.
+- Repeat the melody by pinging the crystals' notes in order. A Ping reaches every crystal (and B), but only the crystal of the awaited note lights up, and only if the Ping carries that note (a chord containing it counts).
+- Any wrong note, or right notes in the wrong order, resets it clearly: red cross over B, red ring, a sour sound, everything dims. Then B sings the same melody again, followed by the 2 s pause. B never replays on its own.
+- Three phases: D G F → D G F E → D G F E A.
+- Freeing B ends the demo and unlocks chord mode (the only way to unlock it; before that Q does nothing and the controls help doesn't mention it). The end card always invites you to keep exploring and, if some interactions are unsolved, hints that some voices have not been answered yet. A chord counts on B whenever it contains the awaited note. "Back to Main Menu" keeps the demo; the title screen offers "Resume Demo".
+
+The slow-approach blob is never explained: a "Hold Shift to move gently" hint appears only after it rolls away twice (or after 25 s near it).
+
+## Blob voices and replies
+
+Blob voices use the same samples as the player's Ping (same octave and timbre), so a blob's note can be compared with yours by ear, also on laptop speakers without headphones. Blob replies to a Ping wait 0.8 s, until your own note has faded, and blob voices are louder than before (`voice_volume_db` −8 dB, softer distance fall-off).
+
+## Playtest logging (demo)
+
+One CSV per run in `user://playtest_logs/PlayTestAt_YYYYMMDDHHMMSS.csv` (F10 ends a run, Ctrl+F10 opens the folder). Besides the original events, the demo logs:
+
+| Type | When | Payload |
+| --- | --- | --- |
+| `pingheard` (extra fields) | A note-based blob hears a Ping | `expected_note`, `used_note`, `correct_note` |
+| `blob_fled` | A blob runs away | `reason`: `moved_too_fast`, `rushed_at`, `ping_too_strong`, `touched` |
+| `blob_returning_home` | The follow-me blob gives up and heads back to its origin | `waypoint_reached`, `player_distance` |
+| `hint_shown` | The Shift hint appears | `hint`, `flees`, `seconds_near` |
+| `vassal_phase_started` / `vassal_phase_completed` | Vassal B starts / finishes a phase | `phase`, `melody` |
+| `vassal_crystal_pinged` | A crystal registers during Vassal B's challenge | `phase`, `step`, `expected_note`, `used_note`, `correct` |
+| `vassal_melody_reset` | Wrong note or order | `phase`, `step`, `reason` |
+
+Vassal B also uses `interaction_started` / `interaction_finished` (`vassal_b_melody`).
+
+Tests: `godot --headless --fixed-fps 60 --path . res://tests/demo_tests.tscn` (vassal B, slow approach, logging). `res://tests/capture_demo.tscn` (windowed) saves map screenshots.
 
 Single-blob components live in `scripts/interactions/`; shared group behaviors live in `EchoBlobGroup`. Add an encounter through `EncounterSpawner` with `interaction_id` / `interaction_config`, or `group_interaction` / `group_interaction_config`. Keep placement, labels, and scene-specific decoration in the relevant world content script.
 

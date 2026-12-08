@@ -58,6 +58,23 @@ var settings := {
 var progress: Dictionary = {}
 ## Set by the title screen's TEST button: skips the clearing and enables debug keys.
 var test_mode := false
+## A demo left through "Back to Main Menu" is kept here (out of the tree) so the title screen
+## can offer "Resume Demo" instead of starting over.
+var suspended_demo: Node = null
+
+
+## Takes the suspended demo (if any) out of storage.
+func take_suspended_demo() -> Node:
+	var world := suspended_demo
+	suspended_demo = null
+	return world if is_instance_valid(world) else null
+
+
+## Throws the suspended demo away (a new demo is starting).
+func discard_suspended_demo() -> void:
+	var world := take_suspended_demo()
+	if world != null:
+		world.call("discard_suspended")
 
 
 func _ready() -> void:

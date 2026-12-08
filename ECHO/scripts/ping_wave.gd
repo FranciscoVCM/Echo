@@ -6,6 +6,11 @@ const RAY_COUNT := 360
 const SHORT_ECHO_RAY_COUNT := 180
 const SHORT_ECHO_RANGE := 350.0
 const FADE_DURATION := 0.24
+## Hard stop for one response cascade. Each emitter can relay at most once in a chain.
+const MAX_RELAY_HOPS := 32
+
+## The origin drives global reaction and anti-chain rules; it is separate from the visual/audio echo flag.
+enum Origin { PLAYER, BLOB, WORLD_OBJECT }
 @export_category("Wave Appearance")
 @export_range(0.0, 6.0, 0.25) var visual_irregularity := 2.2
 @export_range(4.0, 40.0, 1.0) var visual_tail_distance := 16.0
@@ -18,6 +23,11 @@ var _max_range := 600.0
 var _travel_duration := 1.5
 var _wave_color := Color.WHITE
 var _is_echo := false
+var _origin_kind := Origin.WORLD_OBJECT
+var _can_trigger_blob_replies := false
+var _relay_chain_id := 0
+var _relay_hop_count := 0
+var _relay_source_ids := PackedInt64Array()
 var _charge := 1.0
 var _tone_index := 0
 var _frequency := 130.8128
@@ -67,13 +77,29 @@ func configure(
 	echo_ping: bool,
 	charge: float = 1.0,
 	tone_index: int = 0,
-	frequency: float = 130.8128
+	frequency: float = 130.8128,
+	origin_kind: int = Origin.WORLD_OBJECT,
+	world_ping_triggers_blob_replies: bool = false,
+	relay_chain_id: int = 0,
+	relay_hop_count: int = 0,
+	relay_source_ids: PackedInt64Array = PackedInt64Array()
 ) -> void:
 	_source = source
 	_max_range = max_range
 	_travel_duration = travel_duration
 	_wave_color = wave_color
 	_is_echo = echo_ping
+	_origin_kind = origin_kind
+	_relay_chain_id = relay_chain_id if relay_chain_id > 0 else get_instance_id()
+	_relay_hop_count = maxi(relay_hop_count, 0)
+	_relay_source_ids = relay_source_ids.duplicate()
+	var relay_has_capacity := _relay_hop_count < MAX_RELAY_HOPS
+	var is_inherited_chain := relay_chain_id > 0
+	_can_trigger_blob_replies = relay_has_capacity and (
+		origin_kind == Origin.PLAYER
+		or origin_kind == Origin.BLOB
+		or (origin_kind == Origin.WORLD_OBJECT and (world_ping_triggers_blob_replies or is_inherited_chain))
+	)
 	_charge = charge
 	_tone_index = tone_index
 	_frequency = frequency
@@ -105,8 +131,12 @@ func carries_pitch_class(pitch_class: int) -> bool:
 	return false
 
 
-func is_echo() -> bool:
-	return _is_echo
+func get_origin_kind() -> Origin:
+	return _origin_kind
+
+
+func can_trigger_blob_replies() -> bool:
+	return _can_trigger_blob_replies
 
 
 func is_propagating() -> bool:
@@ -119,6 +149,22 @@ func get_charge() -> float:
 
 func get_source() -> CollisionObject2D:
 	return _source
+
+
+func get_relay_chain_id() -> int:
+	return _relay_chain_id
+
+
+func get_relay_hop_count() -> int:
+	return _relay_hop_count
+
+
+func get_relay_source_ids() -> PackedInt64Array:
+	return _relay_source_ids.duplicate()
+
+
+func has_relay_source(source_id: int) -> bool:
+	return _relay_source_ids.has(source_id)
 
 
 func _select_ray_count() -> void:
@@ -220,9 +266,6 @@ func _update_wall_reactions(delta: float) -> void:
 
 
 func _cache_receivers() -> void:
-	# Reply waves are visual echoes; current receiver scripts intentionally ignore them.
-	if _is_echo:
-		return
 	var space_state := get_world_2d().direct_space_state
 	var query := PhysicsRayQueryParameters2D.new()
 	query.from = global_position
@@ -230,7 +273,8 @@ func _cache_receivers() -> void:
 	if _source != null and is_instance_valid(_source):
 		query.exclude = [_source.get_rid()]
 
-	for candidate in get_tree().get_nodes_in_group(receiver_group):
+	var target_group := receiver_group if _origin_kind == Origin.PLAYER else "ping_blob_receivers"
+	for candidate in get_tree().get_nodes_in_group(target_group):
 		if not candidate is Node2D or not candidate.has_method("receive_ping"):
 			continue
 		var receiver := candidate as Node2D
@@ -282,7 +326,11 @@ func _notify_reached_targets() -> void:
 			# Newer receivers read everything (including chord tones) from the wave itself.
 			target.call("receive_ping_wave", self)
 		elif target.has_method("receive_ping_details"):
-			target.call("receive_ping_details", global_position, _is_echo, _charge, _tone_index, _frequency, get_instance_id())
+			target.call(
+				"receive_ping_details", global_position, _is_echo, _charge, _tone_index,
+				_frequency, get_instance_id(), _origin_kind, _can_trigger_blob_replies,
+				_relay_chain_id, _relay_hop_count, _relay_source_ids
+			)
 		else:
 			target.call("receive_ping", global_position, _is_echo)
 

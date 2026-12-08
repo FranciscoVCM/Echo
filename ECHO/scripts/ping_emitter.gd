@@ -23,10 +23,13 @@ const CHORD_SAMPLE_PATHS := [
 	"res://assets/audio/ping/fChord.mp3", "res://assets/audio/ping/gChord.mp3", "res://assets/audio/ping/aChord.mp3",
 	"res://assets/audio/ping/bChord.mp3", "res://assets/audio/ping/c5Chord.mp3",
 ]
+const RELAY_CHAIN_MEMORY_MSEC := 60000
 
 @export_category("Ping Charge")
 @export var listen_for_input := false
 @export var respond_to_ping := false
+## World-object Pings can start a bounded response cascade; disable for decorative-only sources.
+@export var world_ping_triggers_blob_replies := true
 @export_range(80.0, 1200.0, 10.0) var minimum_ping_range := 150.0
 @export_range(100.0, 1600.0, 10.0) var maximum_ping_range := 670.0
 @export_range(0.2, 4.0, 0.05) var maximum_charge_time := 1.1
@@ -43,6 +46,8 @@ const CHORD_SAMPLE_PATHS := [
 @export_enum("C4", "D4", "E4", "F4", "G4", "A4", "B4", "C5") var ping_tone_index := 0
 ## How many of the tones above the player can select (8 = up to C5).
 @export_range(1, 8, 1) var tone_count := 8
+## NPC emitters can play the same single-note sample as the player's Ping.
+@export var play_echo_sample := false
 ## When false, the player cannot charge or emit (dialogue moments).
 var input_enabled := true
 
@@ -67,7 +72,9 @@ var _ping_charge_elapsed := 0.0
 var _ping_animation_time := -1.0
 var _tone_samples: Array[AudioStream] = []
 var _chord_samples: Array[AudioStream] = []
-@onready var _tone_preview_player: AudioStreamPlayer = get_node_or_null("TonePreview") as AudioStreamPlayer
+var _recent_relay_chains: Dictionary = {}
+var _relay_memory_cleanup_remaining := 0.0
+@onready var _tone_preview_player: Node = get_node_or_null("TonePreview")
 
 
 var ping_tone_name: String:
@@ -102,26 +109,9 @@ func current_tone_indices() -> PackedInt32Array:
 	return tones
 
 
-func start_demo_charge() -> void:
+func start_scripted_charge() -> void:
 	ping_charging = true
 	ping_charge = 0.0
-
-func update_demo_charge(amount: float) -> void:
-	if not ping_charging:
-		return
-	ping_charge = clampf(ping_charge + amount, 0.0, 1.0)
-
-
-# func start_demo_charge() -> void:
-#     ping_charging = true
-#     ping_charge = 0.0
-
-
-# func update_demo_charge(amount: float) -> void:
-#     if not ping_charging:
-#         return
-
-#     ping_charge = clampf(ping_charge + amount, 0.0, 1.0)
 
 
 func _ready() -> void:
@@ -132,6 +122,10 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_relay_memory_cleanup_remaining -= delta
+	if _relay_memory_cleanup_remaining <= 0.0:
+		_prune_expired_relay_chains()
+		_relay_memory_cleanup_remaining = 5.0
 	_update_ping_animation(delta)
 	ping_cooldown_remaining = maxf(ping_cooldown_remaining - delta, 0.0)
 	if ping_cooldown_duration > 0.0 and ping_cooldown_remaining > 0.0:
@@ -147,7 +141,7 @@ func _physics_process(delta: float) -> void:
 		_e_was_pressed = e_pressed
 		return
 
-	if e_pressed and not _e_was_pressed and ping_cooldown_remaining <= 0.0:
+	if e_pressed and not ping_charging and ping_cooldown_remaining <= 0.0:
 		ping_charging = true
 		ping_charge = 0.0
 		_ping_charge_elapsed = 0.0
@@ -219,15 +213,14 @@ func _select_ping_tone(index: int) -> void:
 	ping_tone_changed.emit(ping_tone_index, ping_tone_name, ping_tone_frequency)
 	_play_tone_preview()
 
-
 func _play_tone_preview() -> void:
 	if not ping_cooldown_remaining:
 		emit_ping(false, minimum_ping_range, 0.1)
-	play_note_preview(-1)  # -1 = current tone, as a chord when chord tones are set
+	play_note_preview(-1)  # -1 = current tone, as a chord when chord tones are set 
 
 
 func play_note_preview(tone_index: int = -1) -> void:
-	if _tone_preview_player == null or _tone_samples.is_empty():
+	if _tone_samples.is_empty():
 		return
 	var index := ping_tone_index if tone_index < 0 else posmod(tone_index, PING_NOTE_NAMES.size())
 	var sample: AudioStream = _tone_samples[index]
@@ -235,31 +228,58 @@ func play_note_preview(tone_index: int = -1) -> void:
 		sample = _chord_samples[index]
 	if sample == null:
 		return
-	_tone_preview_player.stop()
-	_tone_preview_player.stream = sample
-	_tone_preview_player.play()
+	if _tone_preview_player == null:
+		var spatial_player := AudioStreamPlayer2D.new()
+		spatial_player.name = "TonePreview"
+		spatial_player.max_distance = 1000.0
+		spatial_player.attenuation = 1.5
+		add_child(spatial_player)
+		_tone_preview_player = spatial_player
+	_tone_preview_player.call("stop")
+	_tone_preview_player.set("stream", sample)
+	_tone_preview_player.call("play")
 
 
 func stop_note_preview() -> void:
 	if _tone_preview_player != null:
-		_tone_preview_player.stop()
+		_tone_preview_player.call("stop")
 
 
-# Blob reply waves remain visual/gameplay responses; the player's selected sample
-# is the only Ping sample played, so a chord cannot turn into a cascade of notes.
+# Player chords play one sample; opted-in blob replies play their own single-note sample.
 func _play_ping_tone(is_echo: bool) -> void:
 	if is_echo:
+		if play_echo_sample:
+			play_note_preview(ping_tone_index)
 		return
 	play_note_preview(-1)
 
 
-func emit_ping(is_echo: bool, range_override: float = -1.0, charge: float = 1.0) -> void:
+func emit_ping(
+	is_echo: bool,
+	range_override: float = -1.0,
+	charge: float = 1.0,
+	relay_chain_id: int = 0,
+	relay_hop_count: int = 0,
+	relay_source_ids: PackedInt64Array = PackedInt64Array()
+) -> void:
 	_play_ping_tone(is_echo)
 	var source := get_parent() as CollisionObject2D
 	var wave := PING_WAVE_SCENE.instantiate() as PingWave
 	var range_to_use := maximum_ping_range if range_override < 0.0 else range_override
+	var origin_kind := PingWave.Origin.WORLD_OBJECT
+	if source != null and source.is_in_group("player"):
+		origin_kind = PingWave.Origin.PLAYER
+	elif source != null and source.is_in_group("ping_blob_sources"):
+		origin_kind = PingWave.Origin.BLOB
+	var source_path := relay_source_ids.duplicate()
+	if source != null and not source_path.has(source.get_instance_id()):
+		source_path.append(source.get_instance_id())
 	wave.global_position = global_position
-	wave.configure(source, range_to_use, wave_duration, ping_color, is_echo, charge, ping_tone_index, ping_tone_frequency)
+	wave.configure(
+		source, range_to_use, wave_duration, ping_color, is_echo, charge,
+		ping_tone_index, ping_tone_frequency, origin_kind,
+		world_ping_triggers_blob_replies, relay_chain_id, relay_hop_count, source_path
+	)
 	if not chord_tone_indices.is_empty():
 		wave.set_tones(current_tone_indices(), [ping_color] + chord_colors)
 	# Scenes may provide a dedicated layer (e.g. drawn above the fog); otherwise use the scene root.
@@ -279,7 +299,10 @@ func emit_ping(is_echo: bool, range_override: float = -1.0, charge: float = 1.0)
 
 
 func receive_ping(source_position: Vector2, is_echo: bool) -> void:
-	receive_ping_details(source_position, is_echo, 1.0, ping_tone_index, ping_tone_frequency, 0)
+	receive_ping_details(
+		source_position, is_echo, 1.0, ping_tone_index, ping_tone_frequency, 0,
+		PingWave.Origin.PLAYER, true
+	)
 
 
 func receive_ping_details(
@@ -288,12 +311,38 @@ func receive_ping_details(
 	charge: float,
 	tone_index: int,
 	frequency: float,
-	wave_id: int
+	wave_id: int,
+	origin_kind: int = PingWave.Origin.PLAYER,
+	can_trigger_blob_replies: bool = true,
+	relay_chain_id: int = 0,
+	relay_hop_count: int = 0,
+	relay_source_ids: PackedInt64Array = PackedInt64Array()
 ) -> void:
 	ping_received.emit(source_position, is_echo)
 	ping_received_details.emit(source_position, is_echo, charge, tone_index, frequency, wave_id)
-	if respond_to_ping and not is_echo and ping_cooldown_remaining <= 0.0:
-		emit_ping(true)
+	var responder := get_parent()
+	var responder_id := responder.get_instance_id() if responder != null else 0
+	var has_chain := relay_chain_id > 0
+	if (
+		respond_to_ping
+		and can_trigger_blob_replies
+		and relay_hop_count < PingWave.MAX_RELAY_HOPS
+		and (responder_id == 0 or not relay_source_ids.has(responder_id))
+		and (not has_chain or not _recent_relay_chains.has(relay_chain_id))
+		and ping_cooldown_remaining <= 0.0
+	):
+		emit_ping(
+			true, -1.0, 1.0, relay_chain_id, relay_hop_count + 1, relay_source_ids
+		)
+		if has_chain:
+			_recent_relay_chains[relay_chain_id] = Time.get_ticks_msec() + RELAY_CHAIN_MEMORY_MSEC
+
+
+func _prune_expired_relay_chains() -> void:
+	var now := Time.get_ticks_msec()
+	for chain_id in _recent_relay_chains.keys():
+		if int(_recent_relay_chains[chain_id]) <= now:
+			_recent_relay_chains.erase(chain_id)
 
 
 func _update_ping_animation(delta: float) -> void:

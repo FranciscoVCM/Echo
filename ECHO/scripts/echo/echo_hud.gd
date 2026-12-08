@@ -5,6 +5,14 @@ extends CanvasLayer
 
 var selected_tone := 0
 var chord_degrees := PackedInt32Array()
+## The controls help only mentions chords once chord mode is unlocked.
+var chords_available := false:
+	set(value):
+		if chords_available == value:
+			return
+		chords_available = value
+		if _help_label != null:
+			_refresh_help()
 
 var _help_panel: PanelContainer
 var _help_label: Label
@@ -115,7 +123,7 @@ func _refresh_help() -> void:
 		_help_label.text = "\n".join([
 			"%s %s %s %s  move     %s (hold)  slow     %s  dash" % [_key("echo_up", "W"), _key("echo_left", "A"), _key("echo_down", "S"), _key("echo_right", "D"), _key("echo_slow", "Shift"), _key("echo_dash", "Space")],
 			"%s (hold and release)  Ping — hold longer to reach farther" % _key("echo_ping", "E"),
-			"%s–8 / wheel  select note     %s  chord" % [_key("echo_note_1", "1"), _key("echo_chord", "Q")],
+			("%s–8  note + ping (hold)     wheel  select note     %s  chord" % [_key("echo_note_1", "1"), _key("echo_chord", "Q")]) if chords_available else ("%s–8  note + ping (hold)     wheel  select note" % _key("echo_note_1", "1")),
 			"%s  note names     %s  dialogue     %s  pause / options" % [_key("echo_note_names", "N"), _key("echo_dialogue", "Enter"), _key("echo_pause", "Esc")],
 			"H  hide controls",
 		])
@@ -228,10 +236,6 @@ func _draw_note_strip() -> void:
 			if freed >= needed:
 				for dot in range(3):
 					strip.draw_circle(center + Vector2(-6.0 + dot * 6.0, -radius - 8.0), 2.2, Color(1, 1, 1, 0.9))
-			else:
-				var text := "%d/%d" % [freed, needed]
-				var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-				strip.draw_string(font, center + Vector2(-width * 0.5, -radius - 5.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1, 1, 1, 0.45))
 		var label := "%s  %s" % [_key("echo_note_%d" % (index + 1), str(index + 1)), EchoNotes.name_for(index)]
 		var text_width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 		var text_color := Color(1, 1, 1, 1.0 if is_selected else 0.65)

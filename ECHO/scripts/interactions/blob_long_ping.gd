@@ -19,7 +19,7 @@ func _process(delta: float) -> void:
 
 
 func _on_ping_wave(wave: PingWave) -> void:
-	if is_completed or wave == null or wave.is_echo():
+	if is_completed or wave == null:
 		return
 	_start_interaction_tracking()
 	if wave.get_charge() >= minimum_charge:

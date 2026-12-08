@@ -62,7 +62,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _on_ping_wave(wave: PingWave) -> void:
-	if is_completed or wave == null or wave.is_echo():
+	if is_completed or wave == null:
 		return
 	if phase == Phase.IDLE and wave.global_position.distance_to(blob.global_position) <= notice_radius:
 		_begin_leading()
@@ -111,6 +111,7 @@ func _update_following(delta: float) -> void:
 			_return_target_index = mini(_waypoint_index - 1, waypoints.size() - 1)
 			_target = waypoints[_return_target_index] if _return_target_index >= 0 else _home
 			_react_negative(0.35)
+			_log_returning_home()
 		return
 
 	_abandon_timer = 0.0
@@ -138,6 +139,19 @@ func _update_returning(delta: float) -> void:
 		_return_target_index = -1
 	else:
 		_move_blob_toward(_target, movement_speed, delta)
+
+
+## Playtest log: the player stopped following, so the blob heads back towards its origin.
+func _log_returning_home() -> void:
+	var logger := get_node_or_null("/root/PlaytestLogger")
+	if logger == null or not bool(logger.call("is_session_active")):
+		return
+	logger.call("record_event", "blob_returning_home", {
+		"npc_id": blob._playtest_npc_id(),
+		"interaction_id": interaction_id,
+		"waypoint_reached": _waypoint_index,
+		"player_distance": snappedf(_player_distance(), 0.1),
+	})
 
 
 func _player_distance() -> float:

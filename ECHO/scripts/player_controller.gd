@@ -21,12 +21,16 @@ const DASH_SWIPE_SOUND: AudioStream = preload("res://assets/audio/sfx/dash_swipe
 @export_range(0.05, 0.5, 0.005) var max_dash_duration: float = 0.36
 @export_range(0.1, 10.0, 0.1) var dash_cooldown: float = 2.0
 @export_range(0.05, 0.5, 0.01) var minimum_charge_cooldown_ratio := 0.12
+@export_range(0.0, 4.0, 0.1) var dash_slide_duration := 2.0
+@export_range(0.0, 0.8, 0.05) var dash_slide_fraction := 0.35
 
 @export_category("Collision Feel")
 @export_range(0.05, 0.8, 0.01) var impact_feedback_duration := 0.32
 @export_range(0.0, 1.0, 0.05) var screen_shake_strength := 0.6
 @export_range(0.0, 0.5, 0.01) var screen_shake_duration := 0.16
 @export_range(1.0, 3.0, 0.1) var dash_impact_shake_multiplier := 1.7
+@export_range(200.0, 900.0, 20.0) var blob_rejection_pushback_speed := 520.0
+@export_range(0.1, 0.5, 0.01) var blob_rejection_pushback_duration := 0.26
 
 @export_category("Camera Motion")
 @export var camera_movement_effects_enabled := true
@@ -36,6 +40,9 @@ const DASH_SWIPE_SOUND: AudioStream = preload("res://assets/audio/sfx/dash_swipe
 @export_range(0.0, 0.12, 0.002) var ping_charge_zoom_in_strength := 0.06
 @export_range(0.05, 1.0, 0.01) var camera_zoom_response := 0.24
 @export_range(0.0, 0.05, 0.002) var ping_release_zoom_in_strength := 0.012
+@export_range(0.0, 0.12, 0.002) var ping_full_charge_zoom_out_strength := 0.04
+@export_range(0.8, 1.0, 0.01) var ping_full_charge_zoom_out_threshold := 0.98
+var camera_area_zoom_out := 0.0
 var impact_feedback_strength := 0.0
 var impact_feedback_direction := Vector2.ZERO
 var impact_feedback_sequence := 0
@@ -46,6 +53,7 @@ var _impact_contact_normal := Vector2.ZERO
 var _impact_audio_player: AudioStreamPlayer2D
 var _dash_audio_player: AudioStreamPlayer2D
 var _camera: Camera2D
+var camera_focus_target: Node2D
 var _camera_follow_offset := Vector2.ZERO
 var _camera_base_zoom := Vector2.ONE
 var _last_camera_zoom := Vector2.ONE
@@ -53,6 +61,12 @@ var _camera_zoom_multiplier := 1.0
 var _camera_zoom_impulse := 0.0
 var _camera_shake_remaining := 0.0
 var _camera_shake_intensity := 0.0
+var _dash_hit_blob_ids: Dictionary = {}
+var _blob_pushback_remaining := 0.0
+var _blob_pushback_direction := Vector2.ZERO
+var _dash_slide_duration_remaining := 0.0
+var _dash_slide_initial_velocity := Vector2.ZERO
+var _dash_slide_velocity := Vector2.ZERO
 
 @export_category("Slow Walk")
 ## Speed multiplier while the "echo_slow" action is held (careful approaches).
@@ -76,9 +90,10 @@ var charge_direction := Vector2.DOWN
 var current_dash_duration := 0.16
 var current_dash_speed := 850.0
 var dash_sequence := 0
+var dash_origin_position := Vector2.ZERO
+var dash_barrier_zone: CurrentZone
 
 var _last_direction := Vector2.DOWN
-var _space_was_pressed := false
 var _dash_charge_time := 0.0
 var _dash_log_started := false
 var _last_logged_tone_index := -1
@@ -86,6 +101,7 @@ var _last_logged_tone_index := -1
 
 
 func _ready() -> void:
+	add_to_group("player")
 	_ping_emitter.listen_for_input = ping_unlocked
 	_last_logged_tone_index = _ping_emitter.ping_tone_index
 	_ping_emitter.ping_tone_changed.connect(_on_ping_tone_changed)
@@ -130,6 +146,8 @@ func _process(delta: float) -> void:
 	if camera_movement_effects_enabled:
 		var lead_amount := smoothstep(0.04, 0.78, speed_ratio) * maximum_camera_lead
 		lead_target = velocity.normalized() * lead_amount
+	if is_instance_valid(camera_focus_target):
+		lead_target = camera_focus_target.global_position - global_position
 	_camera_follow_offset = _camera_follow_offset.lerp(
 		lead_target,
 		1.0 - exp(-delta / maxf(camera_lead_response, 0.001))
@@ -141,6 +159,7 @@ func _process(delta: float) -> void:
 	var ping_charge := _ping_emitter.ping_charge if _ping_emitter.ping_charging else 0.0
 	var target_zoom := 1.0 - movement_zoom_out_strength * speed_ratio
 	target_zoom += ping_charge_zoom_in_strength * ping_charge + _camera_zoom_impulse
+	target_zoom -= clampf(camera_area_zoom_out, 0.0, 0.2)
 	_camera_zoom_multiplier = lerpf(
 		_camera_zoom_multiplier,
 		target_zoom,
@@ -164,7 +183,7 @@ func _physics_process(delta: float) -> void:
 		dash_charging = false
 		dash_fully_charged = false
 		dash_charge = 0.0
-	elif space_pressed and not _space_was_pressed and dash_cooldown_remaining <= 0.0 and not dash_active:
+	elif space_pressed and not dash_charging and dash_cooldown_remaining <= 0.0 and not dash_active and _blob_pushback_remaining <= 0.0:
 		dash_charging = true
 		_dash_charge_time = 0.0
 		dash_charge = 0.0
@@ -183,7 +202,6 @@ func _physics_process(delta: float) -> void:
 	elif dash_charging and not space_pressed:
 		dash_charging = false
 		_start_dash()
-	_space_was_pressed = space_pressed
 	dash_cooldown_remaining = maxf(dash_cooldown_remaining - delta, 0.0)
 	_impact_sound_cooldown = maxf(_impact_sound_cooldown - delta, 0.0)
 	_impact_feedback_remaining = maxf(_impact_feedback_remaining - delta, 0.0)
@@ -194,16 +212,36 @@ func _physics_process(delta: float) -> void:
 		return
 	if dash_active:
 		DashMechanics.set_dash_velocity(self, dash_direction, current_dash_speed)
+	elif _blob_pushback_remaining > 0.0:
+		_clear_dash_slide()
+		var pushback_progress := _blob_pushback_remaining / maxf(blob_rejection_pushback_duration, 0.001)
+		velocity = _blob_pushback_direction * blob_rejection_pushback_speed * pushback_progress
 	else:
-		# Outside a dash, the movement profile controls motion as usual.
-		velocity = movement.calculate_velocity(velocity, input_direction, delta)
+		# Keep post-dash glide separate so normal steering remains direct and predictable.
+		var previous_slide := _dash_slide_velocity
+		var controlled_velocity := movement.calculate_velocity(velocity - previous_slide, input_direction, delta)
+		_dash_slide_duration_remaining = maxf(_dash_slide_duration_remaining - delta, 0.0)
+		var slide_progress := 1.0 - _dash_slide_duration_remaining / maxf(dash_slide_duration, 0.001)
+		var slide_fade := pow(1.0 - clampf(slide_progress, 0.0, 1.0), 1.4)
+		_dash_slide_velocity = _dash_slide_initial_velocity * slide_fade
+		if _dash_slide_duration_remaining <= 0.0:
+			_dash_slide_initial_velocity = Vector2.ZERO
+			_dash_slide_velocity = Vector2.ZERO
+		velocity = controlled_velocity + _dash_slide_velocity
 
 	# Keep pre-slide velocity so camera and body feedback use the actual impact speed.
 	var incoming_velocity := velocity
+	if is_instance_valid(dash_barrier_zone):
+		var can_cross := dash_active and dash_charge >= dash_barrier_zone.minimum_dash_charge_to_pass
+		set_collision_mask_value(CurrentZone.DASH_BARRIER_LAYER, not can_cross)
 	# CharacterBody2D continues to resolve collisions during a dash.
 	move_and_slide()
 	_register_collision_impacts(incoming_velocity)
 	wall_pressure_direction = _calculate_wall_pressure()
+	if _blob_pushback_remaining > 0.0:
+		_blob_pushback_remaining = maxf(_blob_pushback_remaining - delta, 0.0)
+		if _blob_pushback_remaining <= 0.0:
+			_blob_pushback_direction = Vector2.ZERO
 
 	if dash_active:
 		dash_time_remaining = DashMechanics.time_after_step(dash_time_remaining, delta)
@@ -212,6 +250,10 @@ func _physics_process(delta: float) -> void:
 			var completed_dash_duration := current_dash_duration - maxf(dash_time_remaining, 0.0)
 			dash_active = false
 			velocity = DashMechanics.recovery_velocity(velocity, hit_wall, 0.3, 0.55)
+			if hit_wall:
+				_clear_dash_slide()
+			else:
+				_begin_dash_slide()
 			_log_dash_released(completed_dash_duration)
 
 
@@ -229,6 +271,21 @@ func _register_collision_impacts(incoming_velocity: Vector2) -> void:
 		var collision := get_slide_collision(index)
 		var normal := collision.get_normal()
 		var impact_speed := maxf(-incoming_velocity.dot(normal), 0.0)
+		var collider := collision.get_collider()
+		if collider is EchoBlob:
+			var blob := collider as EchoBlob
+			if was_dash and impact_speed >= current_dash_speed * 0.08:
+				var blob_id := blob.get_instance_id()
+				if not _dash_hit_blob_ids.has(blob_id):
+					_dash_hit_blob_ids[blob_id] = true
+					var exhausted_patience := blob.react_to_player_dash(
+						incoming_velocity.normalized(),
+						clampf(impact_speed / maxf(current_dash_speed, 1.0), 0.25, 1.0)
+					)
+					if exhausted_patience:
+						_bounced_by_blob(blob, incoming_velocity)
+			elif not was_dash:
+				blob.react_to_player_contact(incoming_velocity.normalized(), impact_speed)
 		if impact_speed > strongest_impact:
 			strongest_impact = impact_speed
 			strongest_normal = normal
@@ -269,10 +326,15 @@ func _request_camera_shake(strength: float) -> void:
 func _on_ping_emitted(_origin: Vector2, is_echo: bool, charge: float, _tone_index: int, _frequency: float) -> void:
 	if is_echo:
 		return
-	_camera_zoom_impulse = maxf(
-		_camera_zoom_impulse,
-		ping_release_zoom_in_strength * clampf(charge, 0.0, 1.0)
-	)
+	var normalized_charge := clampf(charge, 0.0, 1.0)
+	if normalized_charge >= ping_full_charge_zoom_out_threshold:
+		var pullback := inverse_lerp(ping_full_charge_zoom_out_threshold, 1.0, normalized_charge)
+		_camera_zoom_impulse = -ping_full_charge_zoom_out_strength * pullback
+	else:
+		_camera_zoom_impulse = maxf(
+			_camera_zoom_impulse,
+			ping_release_zoom_in_strength * normalized_charge
+		)
 
 
 func _sync_external_camera_zoom() -> void:
@@ -315,6 +377,9 @@ func _create_impact_stream() -> AudioStreamWAV:
 
 func _start_dash() -> void:
 	dash_fully_charged = false
+	_clear_dash_slide()
+	_dash_hit_blob_ids.clear()
+	dash_origin_position = global_position
 	dash_direction = input_direction
 	if dash_direction == Vector2.ZERO:
 		dash_direction = charge_direction
@@ -327,6 +392,39 @@ func _start_dash() -> void:
 	dash_cooldown_remaining = dash_cooldown_duration
 	velocity = dash_direction * current_dash_speed
 	_dash_audio_player.play()
+
+
+func _bounced_by_blob(blob: EchoBlob, incoming_velocity: Vector2) -> void:
+	var away := (global_position - blob.global_position).normalized()
+	if away == Vector2.ZERO:
+		away = -incoming_velocity.normalized()
+	if away == Vector2.ZERO:
+		away = Vector2.UP
+	if dash_active:
+		var completed_dash_duration := current_dash_duration - maxf(dash_time_remaining, 0.0)
+		dash_active = false
+		dash_time_remaining = 0.0
+		dash_fully_charged = false
+		_log_dash_released(completed_dash_duration)
+	_clear_dash_slide()
+	velocity = away * blob_rejection_pushback_speed
+	_blob_pushback_direction = away
+	_blob_pushback_remaining = blob_rejection_pushback_duration
+
+
+func _begin_dash_slide() -> void:
+	_clear_dash_slide()
+	if dash_slide_duration <= 0.0 or dash_slide_fraction <= 0.0:
+		return
+	_dash_slide_initial_velocity = velocity * dash_slide_fraction
+	_dash_slide_velocity = _dash_slide_initial_velocity
+	_dash_slide_duration_remaining = dash_slide_duration
+
+
+func _clear_dash_slide() -> void:
+	_dash_slide_duration_remaining = 0.0
+	_dash_slide_initial_velocity = Vector2.ZERO
+	_dash_slide_velocity = Vector2.ZERO
 
 
 func _log_dash_pressed() -> void:
@@ -407,9 +505,17 @@ func receive_ping_details(
 	charge: float,
 	tone_index: int,
 	frequency: float,
-	wave_id: int
+	wave_id: int,
+	origin_kind: int = PingWave.Origin.PLAYER,
+	can_trigger_blob_replies: bool = true,
+	relay_chain_id: int = 0,
+	relay_hop_count: int = 0,
+	relay_source_ids: PackedInt64Array = PackedInt64Array()
 ) -> void:
-	_ping_emitter.receive_ping_details(source_position, is_echo, charge, tone_index, frequency, wave_id)
+	_ping_emitter.receive_ping_details(
+		source_position, is_echo, charge, tone_index, frequency, wave_id,
+		origin_kind, can_trigger_blob_replies, relay_chain_id, relay_hop_count, relay_source_ids
+	)
 
 
 

@@ -35,6 +35,7 @@ window/stretch/aspect="expand"
 2d_physics/layer_1="Actors"
 2d_physics/layer_2="Vision Occluders"
 2d_physics/layer_5="Projected Vision Contours"
+2d_physics/layer_6="Charged Dash Barriers"
 
 [physics]
 

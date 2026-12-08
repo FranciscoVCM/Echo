@@ -4,7 +4,9 @@ extends Node
 signal session_status(message: String, active: bool, run_number: int)
 
 const LOG_DIRECTORY := "user://playtest_logs"
-const COUNTER_PATH := "user://playtest_logs/session_counter.txt"
+const COUNTER_FILE := "session_counter.txt"
+## Where logs go. Tests point this somewhere else so they never touch real playtest logs.
+var log_directory := LOG_DIRECTORY
 const CSV_HEADER := [
 	"run", "x", "y", "currentnote", "friendscount", "datetime", "category", "type", "payload"
 ]
@@ -31,7 +33,7 @@ func current_run_number() -> int:
 func start_session() -> bool:
 	if _session_active:
 		end_session()
-	var absolute_directory := ProjectSettings.globalize_path(LOG_DIRECTORY)
+	var absolute_directory := ProjectSettings.globalize_path(log_directory)
 	var directory_error := DirAccess.make_dir_recursive_absolute(absolute_directory)
 	if directory_error != OK:
 		_report_failure("Could not create the playtest folder (%s)." % error_string(directory_error))
@@ -74,7 +76,7 @@ func toggle_session() -> void:
 
 
 func open_log_directory() -> void:
-	var absolute_directory := ProjectSettings.globalize_path(LOG_DIRECTORY)
+	var absolute_directory := ProjectSettings.globalize_path(log_directory)
 	var result := OS.shell_open(absolute_directory)
 	if result != OK:
 		_report_failure("Could not open the playtest folder (%s)." % error_string(result))
@@ -168,12 +170,12 @@ func _get_timestamp() -> String:
 
 func _next_run_number() -> int:
 	var previous := 0
-	if FileAccess.file_exists(COUNTER_PATH):
-		var counter := FileAccess.open(COUNTER_PATH, FileAccess.READ)
+	if FileAccess.file_exists(log_directory.path_join(COUNTER_FILE)):
+		var counter := FileAccess.open(log_directory.path_join(COUNTER_FILE), FileAccess.READ)
 		if counter != null:
 			previous = maxi(int(counter.get_as_text().strip_edges()), 0)
 	var next := previous + 1
-	var counter_out := FileAccess.open(COUNTER_PATH, FileAccess.WRITE)
+	var counter_out := FileAccess.open(log_directory.path_join(COUNTER_FILE), FileAccess.WRITE)
 	if counter_out != null:
 		counter_out.store_string(str(next))
 		counter_out.flush()
@@ -185,7 +187,7 @@ func _next_run_number() -> int:
 
 
 func _count_csv_files() -> int:
-	var directory := DirAccess.open(LOG_DIRECTORY)
+	var directory := DirAccess.open(log_directory)
 	if directory == null:
 		return 0
 	var count := 0
@@ -206,7 +208,7 @@ func _new_session_path() -> String:
 		var timestamp := "%04d%02d%02d%02d%02d%02d" % [
 			value.year, value.month, value.day, value.hour, value.minute, value.second
 		]
-		var path := "%s/PlayTestAt_%s.csv" % [LOG_DIRECTORY, timestamp]
+		var path := "%s/PlayTestAt_%s.csv" % [log_directory, timestamp]
 		if not FileAccess.file_exists(path):
 			return path
 		unix_time += 1

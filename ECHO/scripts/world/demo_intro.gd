@@ -74,7 +74,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _begin_awakening() -> void:
 	awakening_started.emit()
 
-	emitter.start_demo_charge()
+	emitter.start_scripted_charge()
 
 	var tween := create_tween()
 	tween.set_trans(Tween.TRANS_SINE)

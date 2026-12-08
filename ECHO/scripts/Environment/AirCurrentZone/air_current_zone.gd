@@ -1,25 +1,35 @@
+@tool
 class_name CurrentZone
-extends Node2D
+extends Area2D
 ## A band of strong current (wind / water flow). It pushes the player along `direction`
 ## faster than they can walk, so going against it needs a sufficiently charged DASH. Going with it is easy, so
 ## it can never trap anyone. Pings and vision pass through.
 
 const DASH_BARRIER_LAYER := 6
+@onready var collision_shape: CollisionShape2D = $CollisionShape2D
 
 @export var size := Vector2(220, 140)  ## x: across the passage, y: thickness to cross
-@export var direction := Vector2.UP  ## where it pushes
+#@export var direction := Vector2.UP   ## where it pushes
 @export var strength := 360.0
-@export var bidirectional := false  ## Pushes away from the middle on either side.
+@export var bidirectional := false:   ## Pushes away from the middle on either side.
+	set(value):
+		bidirectional = value
+		queue_redraw()
 @export_range(0.0, 1.0, 0.05) var minimum_dash_charge_to_pass := 0.0  ## Dash charge required to ignore this current.
 @export_range(1.0, 2.0, 0.05) var undercharged_dash_resistance := 1.25
 
 var _time := 0.0
-
+var direction: Vector2:
+	get: return Vector2.UP.rotated(global_rotation)
 
 func _ready() -> void:
 	z_index = -1  # above the CMYK pass (added after it), below the creatures
-	rotation = direction.angle() + PI * 0.5  # local -y points along the push
-
+	#rotation = direction.angle() + PI * 0.5  # local -y points along the push
+	var shape = RectangleShape2D.new()
+	shape.size = size
+	collision_shape.shape = shape
+	if not Engine.is_editor_hint():
+		add_to_group("currents")
 
 func contains(point: Vector2) -> bool:
 	var local := to_local(point)
@@ -59,7 +69,7 @@ func push_body(body: CharacterBody2D, is_dashing: bool, delta: float, dash_charg
 			var block_speed := maxf(strength, player.current_dash_speed * undercharged_dash_resistance)
 			body.move_and_collide(block_direction * block_speed * delta)
 			return
-	var push_direction := direction.normalized()
+	var push_direction = direction
 	if bidirectional:
 		var signed_side := (body.global_position - global_position).dot(push_direction)
 		if is_zero_approx(signed_side):

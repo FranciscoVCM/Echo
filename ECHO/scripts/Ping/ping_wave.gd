@@ -395,9 +395,3 @@ func _draw() -> void:
 			var visible_radius := minf(maxf(_radius - 7.0, 0.0), _ray_distances[ray_index])
 			_chord_trail[index] = _ray_directions[ray_index] * visible_radius
 		draw_polyline(_chord_trail, Color(_tone_colors[1], 0.75 * intensity), 2.0, true)
-
-
-
-
-
-

@@ -1,8 +1,8 @@
 class_name WorldGeometry
 extends Node2D
 
-const EXTRUDED_OBSTACLE_SCRIPT: Script = preload("res://scripts/world/extruded_world_obstacle.gd")
-const EXTRUDED_CONTOUR_SCRIPT: Script = preload("res://scripts/world/extruded_world_contour.gd")
+const EXTRUDED_OBSTACLE_SCRIPT: Script = preload("res://scripts/Layout/extruded_world_obstacle.gd")
+const EXTRUDED_CONTOUR_SCRIPT: Script = preload("res://scripts/Layout/extruded_world_contour.gd")
 ## Builds the organic world from layout data. The physical contours remain at ground level;
 ## a separate vision-only layer follows the raised rock tops.
 

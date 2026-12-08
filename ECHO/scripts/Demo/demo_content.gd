@@ -6,7 +6,7 @@ signal all_interactions_completed
 ## Vassal B was freed: the demo ends. `all_done` = every other interaction is solved too.
 signal vassal_freed(all_done: bool)
 
-const EXTRUDED_OBSTACLE_SCRIPT: Script = preload("res://scripts/world/extruded_world_obstacle.gd")
+const EXTRUDED_OBSTACLE_SCRIPT: Script = preload("res://scripts/Layout/extruded_world_obstacle.gd")
 const INVITATION_FLOWER_TEXTURE: Texture2D = preload("res://assets/images/demo_flower.png")
 const DEMO_INTERACTION_COUNT := 9
 ## The slow-approach blob: no tutorial, a hint only after it rolled away a few times
@@ -267,7 +267,7 @@ func _spawn_dash_current() -> void:
 	zone.minimum_dash_charge_to_pass = 0.75
 	zone.add_dash_barrier()
 	player.dash_barrier_zone = zone
-	var flow := zone.direction.normalized()
+	var flow := zone.direction
 	var start := zone.global_position - flow * 200.0
 	var finish := zone.global_position + flow * 200.0
 	var blob := _make_blob(start, 6, "NOTE", 28.0, {

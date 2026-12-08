@@ -3,14 +3,16 @@ extends Node2D
 ## The whole Echo world: Clareira (tutorial with K) -> Nascente (hub) -> three sense areas
 ## (any order) -> vassals C/M/Y -> K's final challenge -> ending.
 
+const CURRENT_SCENE := preload("res://scripts/Environment/AirCurrentZone/AirCurrentZone.tscn")
+
 const PLAYER_SCENE: PackedScene = preload("res://scenes/player.tscn")
-const ENDING_SCRIPT: Script = preload("res://scripts/ui/ending_screen.gd")
-const PAUSE_SCRIPT: Script = preload("res://scripts/ui/pause_menu.gd")
-const DEBUG_SCRIPT: Script = preload("res://scripts/ui/debug_panel.gd")
-const DEMO_END_CARD_SCRIPT: Script = preload("res://scripts/ui/demo_end_card.gd")
-const DEMO_LAYOUT_SCRIPT: Script = preload("res://scripts/world/demo_layout.gd")
-const DEMO_CONTENT_SCRIPT: Script = preload("res://scripts/world/demo_content.gd")
-const AMBIENT_PARTICLES_SCRIPT: Script = preload("res://scripts/world/ambient_particles.gd")
+const ENDING_SCRIPT: Script = preload("res://scripts/UI/Screens/ending_screen.gd")
+const PAUSE_SCRIPT: Script = preload("res://scripts/UI/Menus/pause_menu.gd")
+const DEBUG_SCRIPT: Script = preload("res://scripts/UI/Debug/debug_panel.gd")
+const DEMO_END_CARD_SCRIPT: Script = preload("res://scripts/Demo/demo_end_card.gd")
+const DEMO_LAYOUT_SCRIPT: Script = preload("res://scripts/Demo/demo_layout.gd")
+const DEMO_CONTENT_SCRIPT: Script = preload("res://scripts/Demo/demo_content.gd")
+const AMBIENT_PARTICLES_SCRIPT: Script = preload("res://scripts/Environment/ambient_particles.gd")
 ## K is the black ink: once it is back, the Nascente turns deep black.
 const BLACK_NASCENTE := Color(0.11, 0.11, 0.13)
 ## Where K rests at the end: the top of the sanctum (where the touch stage happens).
@@ -225,6 +227,8 @@ func _ready() -> void:
 		])
 	elif _game.progress["clearing_done"]:
 		hud.show_message(_region_title(geometry.region_at(player.global_position)), 3.0)
+	#for current in get_tree().get_nodes_in_group("currents"):
+		#current.push(player, 0.0)
 
 
 ## Demo only: back to the title screen without losing anything. The world is taken out of
@@ -406,10 +410,10 @@ func spawn_blob(data: Dictionary, area: String) -> EchoBlob:
 func _spawn_currents() -> void:
 	for region in geometry.regions:
 		for data in region.get("currents", []):
-			var current := CurrentZone.new()
+			var current: CurrentZone = CURRENT_SCENE.instantiate()
 			current.position = data[0]
 			current.size = data[1]
-			current.direction = (data[2] as Vector2).normalized()
+			current.rotation_degrees = data[2]
 			add_child(current)
 			currents.append(current)
 

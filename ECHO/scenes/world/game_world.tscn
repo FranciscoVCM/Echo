@@ -1,6 +1,11 @@
 [gd_scene format=3 uid="uid://bf035jtm4w0j5"]
 
-[ext_resource type="Script" uid="uid://bwm1bcvfdfgv8" path="res://scripts/world/game_world.gd" id="1_world"]
+[ext_resource type="Script" uid="uid://bwm1bcvfdfgv8" path="res://scripts/game_world.gd" id="1_world"]
 
 [node name="GameWorld" type="Node2D" unique_id=1662210418]
 script = ExtResource("1_world")
+
+[node name="CurrentZone" type="Node2D" parent="." unique_id=2087769259 groups=["currents"]]
+z_index = -1
+position = Vector2(2400, 1200)
+metadata/_custom_type_script = "uid://jvenfjrg0bbq"

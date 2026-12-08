@@ -523,5 +523,3 @@ func _draw_full_charge_direction() -> void:
 
 func _smooth_fade(value: float) -> float:
 	return value * value * (3.0 - 2.0 * value)
-
-

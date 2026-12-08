@@ -3,10 +3,10 @@ extends RefCounted
 ## Named reusable interaction entry points shared by every world encounter.
 
 const INTERACTION_SCRIPTS := {
-	"show_me": preload("res://scripts/interactions/blob_invitation.gd"),
-	"ping_guidance": preload("res://scripts/interactions/blob_ping_guidance.gd"),
-	"dash_current": preload("res://scripts/interactions/blob_dash_current.gd"),
-	"long_ping": preload("res://scripts/interactions/blob_long_ping.gd"),
+	"show_me": preload("res://scripts/Interactions/Invitation/blob_invitation.gd"),
+	"ping_guidance": preload("res://scripts/Interactions/GuideWithPings/blob_ping_guidance.gd"),
+	"dash_current": preload("res://scripts/Interactions/DashAirCurrent/dash_air_current.gd"),
+	"long_ping": preload("res://scripts/Interactions/LongPing/blob_long_ping.gd"),
 }
 
 const DEFINITIONS := [

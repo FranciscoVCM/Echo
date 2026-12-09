@@ -67,8 +67,7 @@ static func _transform(region: Dictionary, area: String) -> Dictionary:
 	region["pools"] = pools
 	var currents: Array = []
 	for current in region.get("currents", []):
-		var direction: Vector2 = transform_point(area, current[2])
-		currents.append([transform_point(area, current[0]), current[1], direction])
+		currents.append([transform_point(area, current[0]), current[1], current[2]])
 	region["currents"] = currents
 	var sites: Array = []
 	for site in region.get("sites", []):
@@ -142,7 +141,7 @@ static func _clearing() -> Dictionary:
 		# Mi waits on a lily pad in the pond: too far for a quick ping, so you learn to charge.
 		"pools": [[Vector2(220, 1460), 240, 180, 27]],
 		# A current in front of the south pocket: you learn to dash.
-		"currents": [[Vector2(115, 2045), Vector2(185, 130), Vector2.UP]],
+		"currents": [[Vector2(115, 2045), Vector2(185, 130), 0]],
 		"sites": [],
 		"markers": {
 			"start": Vector2(-470, 1880),
@@ -343,8 +342,8 @@ static func _tato() -> Dictionary:
 		"pools": [[Vector2(3160, 820), 150, 110, 514]],  # gentle lake (advanced challenge)
 		# Currents guarding the two alcoves: dash to get in, the flow carries you out.
 		"currents": [
-			[Vector2(2075, -950), Vector2(200, 110), Vector2(0.56, 0.83)],
-			[Vector2(2075, 950), Vector2(200, 110), Vector2(0.56, -0.83)],
+			[Vector2(2075, -950), Vector2(200, 110), 0],
+			[Vector2(2075, 950), Vector2(200, 110), 0],
 		],
 		"sites": sites,
 		"markers": {

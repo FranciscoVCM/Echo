@@ -1,7 +1,10 @@
 [gd_scene format=3 uid="uid://csnvu3l5hmdhn"]
 
-[ext_resource type="Script" uid="uid://bwm1bcvfdfgv8" path="res://scripts/game_world.gd" id="1_world"]
+[ext_resource type="Script" uid="uid://bwm1bcvfdfgv8" path="res://scripts/Demo/demo_game_world.gd" id="1_world"]
+[ext_resource type="PackedScene" uid="uid://dtfyh2r353eo3" path="res://scripts/Common/OST/OstPlayer.tscn" id="2_a3wdl"]
 
 [node name="DemoWorld" type="Node2D" unique_id=382390514]
 script = ExtResource("1_world")
 demo_mode = true
+
+[node name="OstPlayer" parent="." unique_id=1533426251 instance=ExtResource("2_a3wdl")]

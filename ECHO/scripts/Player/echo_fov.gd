@@ -322,5 +322,3 @@ func _point_near_visibility_edge(point: Vector2, tolerance: float) -> bool:
 		if point.distance_to(Geometry2D.get_closest_point_to_segment(point, _world_polygon[index], _world_polygon[next_index])) <= tolerance:
 			return true
 	return false
-
-

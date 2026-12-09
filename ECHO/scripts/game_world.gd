@@ -3,7 +3,7 @@ extends Node2D
 ## The whole Echo world: Clareira (tutorial with K) -> Nascente (hub) -> three sense areas
 ## (any order) -> vassals C/M/Y -> K's final challenge -> ending.
 
-const CURRENT_SCENE := preload("res://scripts/Environment/AirCurrentZone/AirCurrentZone.tscn")
+const AIR_CURRENT_SCENE := preload("res://scripts/Environment/AirCurrentZone/AirCurrentZone.tscn")
 
 const PLAYER_SCENE: PackedScene = preload("res://scenes/player.tscn")
 const ENDING_SCRIPT: Script = preload("res://scripts/UI/Screens/ending_screen.gd")
@@ -49,7 +49,7 @@ var _pause_menu: CanvasLayer
 var _suspending := false
 var _demo_reset_confirmation: ConfirmationDialog
 var companion: KCompanion
-var currents: Array[CurrentZone] = []
+var air_currents: Array[CurrentZone] = []
 var _intro_running := false
 var _challenge_time := 0.0
 const VASSAL_HINTS := {
@@ -79,20 +79,11 @@ var _vision_boost := 0.0
 
 
 func _ready() -> void:
+	#Initate
 	add_to_group("game_world")
 	_game = get_node("/root/Game")
-	var ost_stream := load("res://assets/audio/music/placeholder_ost.mp3") as AudioStreamMP3
-	if ost_stream != null:
-		ost_stream.loop = true
-		var ost_player := AudioStreamPlayer.new()
-		ost_player.name = "PlaceholderOST"
-		ost_player.stream = ost_stream
-		ost_player.bus = "Music"
-		ost_player.volume_db = -11.7
-		ost_player.add_to_group("game_music_player")
-		ost_player.process_mode = Node.PROCESS_MODE_ALWAYS  # keeps playing under menus / end card
-		add_child(ost_player)
-		ost_player.play()
+	
+	#Work in progress
 	_creatures = Node2D.new()
 	_creatures.name = "Creatures"
 	_creatures.y_sort_enabled = true
@@ -101,7 +92,7 @@ func _ready() -> void:
 	geometry.name = "Geometry"
 	geometry.depth_sort_parent = _creatures
 	add_child(geometry)
-	var layout: Array = DEMO_LAYOUT_SCRIPT.regions() if demo_mode else WorldLayout.regions()
+	var layout: Array = WorldLayout.regions()
 	if not demo_mode and _game.is_vassal_freed("K"):
 		for region in layout:
 			if region["name"] == "hub":
@@ -111,10 +102,9 @@ func _ready() -> void:
 	_scatter_flora()
 	grading = ColorGrading.new()
 	add_child(grading)
-	var rects: Array = [Rect2(-2000.0, -1600.0, 4000.0, 3200.0)] if demo_mode else []
-	if not demo_mode:
-		for area in ["vista", "som", "tato"]:
-			rects.append(_region_rect(area))
+	var rects: Array = []
+	for area in ["vista", "som", "tato"]:
+		rects.append(_region_rect(area))
 	grading.set_area_rects(rects)
 	bloom = ColorBloom.new()
 	bloom.name = "Bloom"
@@ -171,7 +161,7 @@ func _ready() -> void:
 		demo_content.set("creatures", _creatures)
 		demo_content.set("geometry", geometry)
 		demo_content.set("player", player)
-		demo_content.set("currents", currents)
+		demo_content.set("currents", air_currents)
 		demo_content.connect("all_interactions_completed", _on_demo_interactions_completed)
 		demo_content.connect("vassal_freed", _on_demo_vassal_freed)
 		add_child(demo_content)
@@ -330,6 +320,7 @@ func _region_rect(region_name: String) -> Rect2:
 
 
 # --- Building ---------------------------------------------------------------------------
+# TODO nuke every single span from here (put them in their own classes probably)
 
 func _scatter_flora() -> void:
 	var container := Node2D.new()
@@ -409,17 +400,20 @@ func spawn_blob(data: Dictionary, area: String) -> EchoBlob:
 
 func _spawn_currents() -> void:
 	for region in geometry.regions:
+		var i = 0
 		for data in region.get("currents", []):
-			var current: CurrentZone = CURRENT_SCENE.instantiate()
+			var current: CurrentZone = AIR_CURRENT_SCENE.instantiate()
+			current.name = "%s-AirCurrent-%02d" % [region["name"], i + 1]
 			current.position = data[0]
 			current.size = data[1]
-			current.rotation_degrees = data[2]
+			current.rotation_degrees = data[2] as int
 			add_child(current)
-			currents.append(current)
+			air_currents.append(current)
+			i+=1
 
 
 func _physics_process(delta: float) -> void:
-	for current in currents:
+	for current in get_tree().get_nodes_in_group("currents"):
 		current.push(player, delta)
 
 
@@ -1046,6 +1040,7 @@ func _update_grading(animate: bool) -> void:
 	grading.set_state(c, m, y, 0.5 + 0.13 * _game.cmy_freed_count(), animate)
 
 
+# TODO modve this elsewhere
 # --- K: tutorial triggers ---------------------------------------------------------------
 
 ## K is only a voice ("Voz") until it reveals itself at the very end.
@@ -1158,6 +1153,7 @@ func intro_running() -> bool:
 	return _intro_running
 
 
+# TODO: Remove all this
 # --- K: final challenge -----------------------------------------------------------------
 
 func _update_final(_delta: float) -> void:
@@ -1300,7 +1296,7 @@ func _place_k_at_rest() -> void:
 	k_body.stop_glide()
 	k_body.global_position = K_REST
 
-
+# This celebrate # TODO
 ## The colour explosion: bigger (rings, sparks, flowers, saturation) the more blobs were
 ## helped along the journey. Then K's closing words, which mention it.
 func _celebrate(level: int) -> void:
@@ -1383,7 +1379,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	get_viewport().set_input_as_handled()
 
-
+# I dont even know what this does, but says demo
 func _nearby_demo_vassal_c() -> VassalB:
 	if not demo_mode or not is_instance_valid(player):
 		return null
@@ -1392,7 +1388,7 @@ func _nearby_demo_vassal_c() -> VassalB:
 		return null
 	return candidate
 
-
+# TODO move this
 func _show_demo_reset_confirmation() -> void:
 	if is_instance_valid(_demo_reset_confirmation):
 		_demo_reset_confirmation.popup_centered()
@@ -1422,6 +1418,7 @@ func _cancel_demo_reset() -> void:
 	_demo_reset_confirmation = null
 
 
+# TODO move this elsewhere
 # --- DEBUG (B panel; testing only) ---------------------------------------------------------
 
 func _walkable_near(target: Vector2, distance: float) -> Vector2:

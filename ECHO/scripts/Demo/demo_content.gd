@@ -264,7 +264,7 @@ func _spawn_dash_current() -> void:
 		return
 	var zone := currents[0]
 	zone.bidirectional = true
-	zone.minimum_dash_charge_to_pass = 0.75
+	zone.minimum_dash_charge_to_pass = 0.25
 	zone.add_dash_barrier()
 	player.dash_barrier_zone = zone
 	var flow := zone.direction

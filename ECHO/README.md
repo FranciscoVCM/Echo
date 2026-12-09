@@ -6,14 +6,16 @@ A 2D top-down blob exploration game built with Godot 4.6.2.
 
 Open the project in Godot and press **F5**. Choose **New Game** to start the campaign or **Continue** to load a save. **Demo** opens the standalone showcase, which you can reset with **R**.
 
-The Clearing uses the demo's nine encounters. Helping its blobs opens the path north to the Spring, where the camera reveals the connected world and K is already waiting. The three sense areas can be visited in any order. Each guardian's challenge is available on arrival. Vassal B guards Echo Valley and restores cyan. M guards the Forest of Touch with coloured waves that a matching Ping can deflect. Y's sparks are in the Caves of Sight. After helping all three, press **Enter** near K to talk and see the ending. The amount of colour restored still depends on how many blobs you helped.
+**Test Campaign** opens a temporary run in debug builds. Press **B** in that run to visit the first current, the areas or the vassals, and to test the ending and chord mode.
+
+The Clearing uses the demo's nine encounters. The path to the Spring starts in the south-west dark cave (`scripts/Layout/campaign_dark_passage.gd`). Guide the lost blob into the light with pings to open the tunnel. The other blobs are optional. K is already waiting at the Spring. There is no camera zoom-out. The three sense areas can be visited in any order. Each guardian's challenge is available on arrival. Vassal C guards Echo Valley and restores cyan. M hides in a big chamber at the end of the Forest of Touch and sends slow shockwaves of random colours. A wave that reaches you throws you back across the arena; a Ping of the same colour deflects it. Deflect four in a row to get close enough to touch her: only then does she reveal herself as M, thorns out, and ask for a gentle, slow approach. Y's sparks are in the Caves of Sight. After helping all three, press **Enter** near K to talk and see the ending. The amount of colour restored still depends on how many blobs you helped.
 
 ## Controls
 
 - **WASD / arrow keys:** move.
 - **Shift:** move slowly.
 - **Hold and release E:** charge and emit a Ping. A longer charge increases its range.
-- **1–8 / mouse wheel:** select a Ping tone from C4 to C5.
+- **1–8 / mouse wheel:** select a tone from C4 to C5 and send a quick Ping when ready.
 - **Q:** toggle the unlocked chord for the selected tone.
 - **Space:** charge and release a dash.
 - **N:** show note names; **Enter:** advance dialogue; **Esc:** pause; **H:** show controls.
@@ -33,9 +35,10 @@ godot --headless --fixed-fps 60 --path . res://tests/world_tests.tscn
 - `assets/`: audio, fonts, images, and shaders.
 - `scenes/`: reusable Godot scenes.
 - `scripts/core/`: settings, input, progress, and save data.
-- `scripts/world/`: world geometry, layout, spawning, fog, and world flow.
-- `scripts/echo/`: blobs, groups, and vassals.
-- `scripts/ui/`: title screen, menus, HUD, and dialogue.
+- `scripts/game_world.gd`, `scripts/Layout/` and `scripts/EncounterGenerators/`: world flow, geometry, layout, and spawning.
+- `scripts/Demo/` and `scripts/Interactions/`: scenario setup and shared blob interactions.
+- `scripts/Echos/` and `scripts/Environment/`: blobs, groups, vassals, and environmental objects.
+- `scripts/Player/`, `scripts/Ping/` and `scripts/UI/`: movement, pings, and menus.
 - `resources/`: reusable movement and visual resources.
 - `tests/`: automated scripts and scenes.
 
@@ -66,17 +69,17 @@ Current interaction IDs:
 | `same_wave_angle` | `EchoBlobGroup.SAME_WAVE`: find a position where one Ping reaches all group members. |
 | `calm_approach` | `EchoBlob.Need.NERVOUS`: come close slowly (Shift) and stay calm beside it, then call its note. Moving fast nearby makes it roll away. |
 
-## Vassal B (end of the demo)
+## Vassal C (Echo Valley and the end of the demo)
 
-South of the dark caves is Vassal B's hall (`VassalB`, `scripts/echo/vassal_b.gd`). Seven note crystals (`NoteCrystal`, one per colour; both Cs count as C) circle close around it like a ring of gems. Each note uses its own frame in `assets/images/crystal.png`.
+In the demo, Vassal C's hall is south of the dark caves. Seven note crystals (`NoteCrystal`, one per colour, with both octaves of C sharing a crystal) circle the boss. The camera widens and the arena light reveals all seven during the encounter. Each note uses its own frame in `assets/images/crystal.png`.
 
-- Ping B and it sings a melody, lighting each crystal as it sings. Then a 2 s pause (a closing ring around B), then it's your turn (a soft pulse). No pinging while it sings or during the pause.
-- Repeat the melody by pinging the crystals' notes in order. A Ping reaches every crystal (and B), but only the crystal of the awaited note lights up, and only if the Ping carries that note (a chord containing it counts).
-- Any wrong note, or right notes in the wrong order, resets it clearly: red cross over B, red ring, a sour sound, everything dims. Then B sings the same melody again, followed by the 2 s pause. B never replays on its own.
+- Ping C to hear the melody and watch the corresponding crystals light up. Your turn starts two seconds after the last note.
+- Repeat the melody by pinging the notes in order. A Ping that reaches a crystal or C can register once. A chord counts if it contains the awaited note.
+- A mistake resets the attempt with a red cross, a red ring, and a sour note. C then repeats the melody and gives you another turn.
 - Three phases: D G F → D G F E → D G F E A.
-- Freeing B ends the demo and unlocks chord mode (the only way to unlock it; before that Q does nothing and the controls help doesn't mention it). The end card always invites you to keep exploring and, if some interactions are unsolved, hints that some voices have not been answered yet. A chord counts on B whenever it contains the awaited note. "Back to Main Menu" keeps the demo; the title screen offers "Resume Demo".
+- Freeing C ends the demo and unlocks chord mode. The end card invites you to keep exploring and hints when blobs are still waiting. "Back to Main Menu" keeps the demo available under "Resume Demo".
 
-The slow-approach blob is never explained: a "Hold Shift to move gently" hint appears only after it rolls away twice (or after 25 s near it).
+The "Hold Shift to move gently" hint appears after the blob rolls away twice or after 25 seconds nearby. It fades after six seconds or after 1.5 seconds of holding the slow-walk key.
 
 ## Blob voices and replies
 
@@ -100,7 +103,7 @@ Vassal B also uses `interaction_started` / `interaction_finished` (`vassal_b_mel
 
 Tests: `godot --headless --fixed-fps 60 --path . res://tests/demo_tests.tscn` (vassal B, slow approach, logging). `res://tests/capture_demo.tscn` (windowed) saves map screenshots.
 
-Single-blob components live in `scripts/interactions/`; shared group behaviors live in `EchoBlobGroup`. Add an encounter through `EncounterSpawner` with `interaction_id` / `interaction_config`, or `group_interaction` / `group_interaction_config`. Keep placement, labels, and scene-specific decoration in the relevant world content script.
+Single-blob components live in `scripts/Interactions/`. Shared group behaviors live in `EchoBlobGroup`. Add an encounter through `EncounterSpawner` with `interaction_id` / `interaction_config`, or `group_interaction` / `group_interaction_config`. Keep placement, labels, and scene-specific decoration in the relevant world content script.
 
 `PlayerController`, `PingEmitter`, `PingWave`, `DashMechanics`, `BlobBase`, and `EchoBlobGroup` are shared gameplay systems used by both the Demo and GameWorld. The interaction scripts call the shared `EchoBlob` interaction API for feedback, voice and emotes rather than implementing Demo-only copies.
 

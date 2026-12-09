@@ -34,7 +34,7 @@ func _ready() -> void:
 	await _test_dash_current()
 	await _test_dark_guidance()
 	await _test_follow_logging()
-	await _test_calm_approach()
+	await _test_nervous_blob()
 	await _test_blob_reply_audio()
 	await _test_vassal_b()
 	_test_logs()
@@ -59,6 +59,16 @@ func _frames(count: int) -> void:
 
 func _wait(seconds: float) -> void:
 	await _frames(int(seconds * 60.0))
+
+
+## Movement actions that walk roughly along `direction` (diagonals use two keys).
+func _actions_towards(direction: Vector2) -> Array[String]:
+	var actions: Array[String] = []
+	if absf(direction.x) > 0.38:
+		actions.append("echo_right" if direction.x > 0.0 else "echo_left")
+	if absf(direction.y) > 0.38:
+		actions.append("echo_down" if direction.y > 0.0 else "echo_up")
+	return actions
 
 
 func _teleport(at: Vector2) -> void:
@@ -117,15 +127,14 @@ func _test_dash_current() -> void:
 
 	var center := zone.global_position
 	var bank := zone.direction
-	var lane_offset := bank.orthogonal() * -48.0
+	var lane_offset := bank.orthogonal() * 52.0
+	_check("the first current runs east–west", bank.is_equal_approx(Vector2.RIGHT))
 	_teleport(center + lane_offset + bank * 32.0)
 	Input.action_press("echo_left")
-	Input.action_press("echo_up")
 	Input.action_press("echo_dash")
 	await _frames(4)
 	Input.action_release("echo_dash")
 	await _wait(1.25)
-	Input.action_release("echo_up")
 	Input.action_release("echo_left")
 	_check("a short dash followed by running stays on the starting bank",
 		(_player.global_position - center).dot(bank) > 0.0 and interaction.progress_done == 0.0)
@@ -135,10 +144,8 @@ func _test_dash_current() -> void:
 	Input.action_press("echo_dash")
 	await _wait(_player.max_dash_charge_time + 0.1)
 	Input.action_press("echo_left")
-	Input.action_press("echo_up")
 	Input.action_release("echo_dash")
 	await _wait(0.7)
-	Input.action_release("echo_up")
 	Input.action_release("echo_left")
 	_check("a charged dash crosses the current and earns progress",
 		(_player.global_position - center).dot(bank) < -zone.size.y * 0.5 and interaction.progress_done > 0.0)
@@ -195,45 +202,55 @@ func _test_follow_logging() -> void:
 	_check("follow-me blob started heading home", int((blob.get_node("Interaction") as BlobInvitationInteraction).phase) == BlobInvitationInteraction.Phase.RETURNING or int((blob.get_node("Interaction") as BlobInvitationInteraction).phase) == BlobInvitationInteraction.Phase.WAIT_FOR_REARM)
 
 
-func _test_calm_approach() -> void:
+func _test_nervous_blob() -> void:
 	print("slow-approach blob (Shift)")
-	var blob: EchoBlob = _content.get("_calm_blob")
-	_check("calm blob is NERVOUS", blob != null and blob.need == EchoBlob.Need.NERVOUS)
-	var label: Label = _content.get("_calm_hint_label")
+	var blob: EchoBlob = _content.get("_nervous_blob")
+	_check("nervous blob is NERVOUS", blob != null and blob.need == EchoBlob.Need.NERVOUS)
+	var label: Label = _content.get("_nervous_hint_label")
 	_check("no Shift hint at the start", not label.visible)
 	# Rush at it twice: it rolls away each time, then the hint appears.
 	for attempt in range(2):
-		_teleport(blob.global_position + Vector2(320, 0))
+		# Frightened blobs run to open floor (not always straight away from you): rush in from
+		# where you are, which is open ground (first time: from the right).
+		var from := Vector2.RIGHT if attempt == 0 else (_player.global_position - blob.global_position).normalized()
+		_teleport(blob.global_position + from * minf(320.0, _player.global_position.distance_to(blob.global_position) if attempt > 0 else 320.0))
 		await _frames(2)
-		Input.action_press("echo_left")
+		var actions := _actions_towards(-from)
+		for action in actions:
+			Input.action_press(action)
 		var fled := false
 		for frame in range(150):
 			await get_tree().physics_frame
 			if bool(blob.get("_fleeing")):
 				fled = true
 				break
-		Input.action_release("echo_left")
+		for action in actions:
+			Input.action_release(action)
 		_check("rushing at it makes it roll away (try %d)" % (attempt + 1), fled)
 		await _wait(1.5)
 	await _wait(1.2)
 	_check("Shift hint shown after it rolled away twice", label.visible and label.modulate.a > 0.5)
 	# Now slowly: hold Shift and walk up to it, stay beside it, then call its note.
-	_teleport(blob.global_position + Vector2(300, 0))
+	var approach := (_player.global_position - blob.global_position).normalized()
+	_teleport(blob.global_position + approach * minf(300.0, _player.global_position.distance_to(blob.global_position)))
 	await _frames(2)
 	Input.action_press("echo_slow")
-	Input.action_press("echo_left")
-	for frame in range(60 * 6):
+	var walk := _actions_towards(-approach)
+	for action in walk:
+		Input.action_press(action)
+	for frame in range(60 * 8):
 		await get_tree().physics_frame
 		if _player.global_position.distance_to(blob.global_position) < 95.0:
 			break
-	Input.action_release("echo_left")
+	for action in walk:
+		Input.action_release(action)
 	_check("walking slowly does not scare it", not bool(blob.get("_fleeing")))
 	await _wait(3.6)
 	Input.action_release("echo_slow")
-	_check("staying calm beside it makes it ready", bool(blob.get("_warm")))
+	_check("staying calm beside it makes it ready", bool(blob.get("_nervous_ready")))
 	_ping(blob.note, 0.3)
 	await _wait(1.0)
-	_check("calm blob freed by its note", blob.state == EchoBlob.State.FREED)
+	_check("nervous blob freed by its note", blob.state == EchoBlob.State.FREED)
 	await _wait(1.0)
 	_check("Shift hint hidden once it is helped", not label.visible or label.modulate.a < 0.1)
 	var particles := get_tree().get_first_node_in_group("ambient_particles")
@@ -257,11 +274,9 @@ func _test_vassal_b() -> void:
 	_check("a ping wakes it and it sings", vassal.state == VassalB.State.SINGING)
 	_check("no pinging while it sings", not _emitter.input_enabled)
 	await _wait_for_state(vassal, VassalB.State.WAITING, 8.0)
-	_check("after the melody a short pause", vassal.state == VassalB.State.WAITING and not _emitter.input_enabled)
-	await _wait(1.0)
-	_check("still no pinging 1 s after the melody", not _emitter.input_enabled)
-	await _wait_for_state(vassal, VassalB.State.LISTENING, 3.0)
-	_check("then it listens and the ping is back", vassal.state == VassalB.State.LISTENING and _emitter.input_enabled)
+	_check("the last note leads into the answer window", vassal.state == VassalB.State.WAITING)
+	await _frames(6)
+	_check("it listens with ping input restored within 0.1 s", vassal.state == VassalB.State.LISTENING and _emitter.input_enabled)
 	await _wait(20.0)
 	_check("no idle replay: it keeps listening", vassal.state == VassalB.State.LISTENING)
 	# A wrong note: a clear reset, then it sings again.
@@ -271,7 +286,8 @@ func _test_vassal_b() -> void:
 	_check("wrong note: progress gone and ping locked", vassal.step == 0 and not _emitter.input_enabled)
 	await _wait_for_state(vassal, VassalB.State.WAITING, 10.0)
 	_check("after a mistake it sings the melody again", vassal.state == VassalB.State.WAITING)
-	await _wait_for_state(vassal, VassalB.State.LISTENING, 3.0)
+	await _frames(6)
+	_check("the answer window returns within 0.1 s after the repeat", vassal.state == VassalB.State.LISTENING and _emitter.input_enabled)
 	# Right notes in the wrong order also reset.
 	_ping(4, 0.5)
 	await _wait(1.6)
@@ -306,7 +322,7 @@ func _test_vassal_b() -> void:
 	await _wait(3.8)
 	var card: Node = null
 	for child in _world.get_children():
-		if child.get_script() == preload("res://scripts/ui/demo_end_card.gd"):
+		if child.get_script() == preload("res://scripts/Demo/demo_end_card.gd"):
 			card = child
 	_check("demo end card shown", card != null)
 	if card != null:

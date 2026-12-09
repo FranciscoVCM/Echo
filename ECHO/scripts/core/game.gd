@@ -15,7 +15,8 @@ const AREAS: PackedStringArray = ["vista", "som", "tato"]
 const AREA_VASSAL := {"vista": "Y", "som": "C", "tato": "M"}
 ## Fraction of ALL blobs helped (Clareira + the three areas) for each "bloom" level after K:
 ## below the first value = level 1, then 2, 3, and 4 when every single blob was helped.
-const BLOOM_THRESHOLDS: Array[float] = [0.5, 0.75, 1.0]
+## Kept for old references; the ending tiers live in WorldBloom.THRESHOLDS (25 / 50 / 80 %).
+const BLOOM_THRESHOLDS: Array[float] = [0.25, 0.5, 0.8]
 
 ## Rebindable actions: name -> [label, default physical keycode]. Movement also keeps arrows.
 const ACTIONS := [
@@ -189,10 +190,12 @@ func new_progress(seed_value: int = -1) -> void:
 		"vassals": {"C": false, "M": false, "Y": false, "K": false},
 		"area_specs": {},  # area -> generated encounter specs (PCG, JSON-friendly)
 		"dialogue_seen": {},
+		"k_last_lines": [],
 		"areas_entered": [],
 		"stats": {
 			"play_time": 0.0, "pings": 0, "chord_pings": 0, "wrong_notes": 0,
 			"startles": 0, "scares": 0, "gentle_approaches": 0,
+			"matched_blob_notes": 0, "missed_blob_notes": 0, "last_progress_time": 0.0,
 		},
 		"ended": false,
 		## Optional debug unlock. Retained for saves from before the campaign port.
@@ -212,6 +215,8 @@ func mark_freed(blob_id: String, pitch_class: int, area: String) -> void:
 	var chords_before := unlocked_chords()
 	progress["freed"][blob_id] = pitch_class
 	progress["freed_area"][blob_id] = area
+	if area in AREAS or area == "clearing":
+		_note_journey_progress()
 	for pc in unlocked_chords():
 		if not pc in chords_before:
 			chord_unlocked.emit(pc)
@@ -264,6 +269,8 @@ func free_vassal(letter: String) -> void:
 	if progress["vassals"].get(letter, false):
 		return
 	progress["vassals"][letter] = true
+	if letter in AREA_VASSAL.values():
+		_note_journey_progress()
 	vassal_freed.emit(letter)
 	progress_changed.emit()
 	save_game()
@@ -291,6 +298,11 @@ func mark_dialogue(key: String) -> void:
 
 func add_stat(key: String, amount: float = 1.0) -> void:
 	progress["stats"][key] = progress["stats"].get(key, 0) + amount
+
+
+func _note_journey_progress() -> void:
+	var stats: Dictionary = progress["stats"]
+	stats["last_progress_time"] = stats.get("play_time", 0.0)
 
 
 func note_area_entered(area: String) -> void:

@@ -2,7 +2,7 @@ class_name BlobDashCurrentInteraction
 extends BlobInteraction
 ## A blob demonstrates charged dashes through a current; player crossings advance the interaction.
 
-@export var current_zone: CurrentZone
+@export var current_zone: AirCurrentZone
 @export var waypoints: Array[Vector2] = []
 @export_range(2, 8, 1) var dash_required_crossings := 2
 @export_range(60.0, 240.0, 10.0) var lane_margin := 32.0
@@ -38,7 +38,7 @@ func _ready() -> void:
 	if blob == null:
 		return
 	if current_zone == null:
-		push_error("BlobDashCurrentInteraction requires a CurrentZone.")
+		push_error("BlobDashCurrentInteraction requires a AirCurrentZone.")
 		return
 	blob.dash_visual_enabled = true
 	_setup_dash_loop()
@@ -283,7 +283,7 @@ func _register_player_crossing(direction_sign: int) -> void:
 	_advance_progress(0.5)
 
 
-func _on_player_dash_rejected(zone: CurrentZone) -> void:
+func _on_player_dash_rejected(zone: AirCurrentZone) -> void:
 	if zone == current_zone and not is_completed:
 		_start_interaction_tracking()
 		_react_negative(0.75, "!")

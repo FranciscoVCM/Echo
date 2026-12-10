@@ -2,7 +2,7 @@ class_name PlayerController
 extends CharacterBody2D
 ## Reads player input, applies movement, and exposes collision data to the blob visuals.
 
-signal current_dash_rejected(zone: CurrentZone)
+signal current_dash_rejected(zone: AirCurrentZone)
 
 const DASH_SWIPE_SOUND: AudioStream = preload("res://assets/audio/sfx/dash_swipe.wav")
 const DASH_CURRENT_PREVIEW_DISTANCE := 145.0
@@ -95,8 +95,8 @@ var current_dash_duration := 0.16
 var current_dash_speed := 850.0
 var dash_sequence := 0
 var dash_origin_position := Vector2.ZERO
-var dash_barrier_zone: CurrentZone
-var dash_target_current: CurrentZone
+var dash_barrier_zone: AirCurrentZone
+var dash_target_current: AirCurrentZone
 var dash_charge_ready := false
 
 var _last_direction := Vector2.DOWN
@@ -241,7 +241,7 @@ func _physics_process(delta: float) -> void:
 	var incoming_velocity := velocity
 	if is_instance_valid(dash_barrier_zone):
 		var can_cross := dash_active and dash_charge >= dash_barrier_zone.minimum_dash_charge_to_pass
-		set_collision_mask_value(CurrentZone.DASH_BARRIER_LAYER, not can_cross)
+		set_collision_mask_value(AirCurrentZone.DASH_BARRIER_LAYER, not can_cross)
 	# CharacterBody2D continues to resolve collisions during a dash.
 	var before_slide := global_position
 	move_and_slide()
@@ -409,10 +409,10 @@ func _start_dash() -> void:
 	_dash_audio_player.play()
 
 
-func _dash_current_ahead(direction: Vector2, distance: float) -> CurrentZone:
-	var nearest: CurrentZone
+func _dash_current_ahead(direction: Vector2, distance: float) -> AirCurrentZone:
+	var nearest: AirCurrentZone
 	var nearest_entry := distance
-	for zone: CurrentZone in get_tree().get_nodes_in_group("currents"):
+	for zone: AirCurrentZone in get_tree().get_nodes_in_group("air_currents"):
 		if zone.minimum_dash_charge_to_pass <= 0.0:
 			continue
 		var travel := direction.normalized()
@@ -430,7 +430,7 @@ func _dash_current_ahead(direction: Vector2, distance: float) -> CurrentZone:
 	return nearest
 
 
-func _charge_can_cross(zone: CurrentZone) -> bool:
+func _charge_can_cross(zone: AirCurrentZone) -> bool:
 	if dash_charge < zone.minimum_dash_charge_to_pass:
 		return false
 	var distance := get_dash_speed_for_charge(dash_charge) * get_dash_duration_for_charge(dash_charge)
@@ -441,7 +441,7 @@ func _charge_can_cross(zone: CurrentZone) -> bool:
 	return exit_fraction <= 1.0 and absf(origin.x + travel.x * exit_fraction) <= zone.size.x * 0.5
 
 
-func _reject_current_dash(zone: CurrentZone) -> void:
+func _reject_current_dash(zone: AirCurrentZone) -> void:
 	impact_feedback_direction = dash_direction
 	_impact_feedback_remaining = impact_feedback_duration
 	impact_feedback_strength = 0.85

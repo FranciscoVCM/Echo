@@ -50,7 +50,7 @@ const DARK_PING_VISION_BONUS := 13.0
 var _pause_menu: CanvasLayer
 var _suspending := false
 var _demo_reset_confirmation: ConfirmationDialog
-var air_currents: Array[CurrentZone] = []
+var air_currents: Array[AirCurrentZone] = []
 var _intro_running := false
 var _ending_lock: bool:
 	get:
@@ -71,7 +71,7 @@ func _ready() -> void:
 		ost_player.bus = "Music"
 		ost_player.volume_db = -11.7
 		ost_player.add_to_group("game_music_player")
-		ost_player.process_mode = Node.PROCESS_MODE_ALWAYS  # keeps playing under menus / end card
+		ost_player.process_mode = Node.PROCESS_MODE_ALWAYS # keeps playing under menus / end card
 		add_child(ost_player)
 		ost_player.play()
 	_creatures = Node2D.new()
@@ -325,7 +325,7 @@ func _scatter_flora() -> void:
 			if not Geometry2D.is_point_in_polygon(at, polygon) or not geometry.is_walkable(at, 50.0):
 				continue
 			if region["name"] == "hub" and at.length() < 360.0:
-				continue  # keep the sanctum clear for K's finale
+				continue # keep the sanctum clear for K's finale
 			var patch := FloraPatch.new()
 			patch.position = at
 			patch.flora_color = palette[rng.randi() % palette.size()]
@@ -362,10 +362,10 @@ func _spawn_player() -> void:
 	camera.make_current()
 	emitter = player.get_node("PingEmitter") as PingEmitter
 	emitter.tone_count = 8
-	emitter.chord_range_factor = 0.6  # chords carry three notes but reach less far
+	emitter.chord_range_factor = 0.6 # chords carry three notes but reach less far
 	var preview := emitter.get_node_or_null("TonePreview") as AudioStreamPlayer
 	if preview != null:
-		preview.volume_db = 5.0  # your own voice should stand out over the world's
+		preview.volume_db = 5.0 # your own voice should stand out over the world's
 	player.collision_mask = 2 | 1 | WorldGeometry.WATER_LAYER
 	# A longer dash than the lab default: currents are crossed with it.
 	player.max_dash_speed = 1000.0
@@ -384,7 +384,7 @@ func _spawn_currents() -> void:
 	for region in geometry.regions:
 		var i = 0
 		for data in region.get("currents", []):
-			var current: CurrentZone = AIR_CURRENT_SCENE.instantiate()
+			var current: AirCurrentZone = AIR_CURRENT_SCENE.instantiate()
 			current.name = "%s-AirCurrent-%02d" % [region["name"], i + 1]
 			current.position = data[0]
 			current.size = data[1]
@@ -395,7 +395,7 @@ func _spawn_currents() -> void:
 				current.rotation_degrees = float(orientation)
 			add_child(current)
 			air_currents.append(current)
-			i+=1
+			i += 1
 
 
 func _physics_process(delta: float) -> void:
@@ -658,7 +658,7 @@ func _update_theme(delta: float) -> void:
 			opacity = lerpf(0.97, 0.86, area_attunement)
 			if _game.is_vassal_freed("Y"):
 				vision = 436.0
-				opacity = 0.66  # the light came back to the caves
+				opacity = 0.66 # the light came back to the caves
 		"som", "tato":
 			vision = 397.0
 			opacity = 0.7
@@ -1113,7 +1113,7 @@ func debug_ending(level: int) -> void:
 	var progressed := true
 	while blob_totals().x < target and progressed:
 		progressed = false
-		for area in _game.AREAS:  # round robin, so every area gets its share
+		for area in _game.AREAS: # round robin, so every area gets its share
 			for blob in _area_blobs[area]:
 				if not blob.is_freed():
 					_debug_free_blob(blob)

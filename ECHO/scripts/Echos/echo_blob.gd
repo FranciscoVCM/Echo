@@ -390,7 +390,7 @@ func _flee_path_blocked(target: Vector2) -> bool:
 	var space := get_world_2d().direct_space_state if is_inside_tree() else null
 	if space == null:
 		return false
-	var mask := 2 | 8 | (1 << (CurrentZone.DASH_BARRIER_LAYER - 1))
+	var mask := 2 | 8 | (1 << (AirCurrentZone.DASH_BARRIER_LAYER - 1))
 	var query := PhysicsRayQueryParameters2D.create(global_position, target, mask, [get_rid()])
 	query.collide_with_areas = false
 	return not space.intersect_ray(query).is_empty()

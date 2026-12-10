@@ -1,5 +1,5 @@
 @tool
-class_name CurrentZone
+class_name AirCurrentZone
 extends Area2D
 ## A band of strong current (wind / water flow). It pushes the player along `direction`
 ## faster than they can walk, so going against it needs a sufficiently charged DASH. Going with it is easy, so

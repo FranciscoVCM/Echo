@@ -20,7 +20,7 @@ var _dash_hint_tween: Tween
 var _shore := PackedVector2Array()
 
 
-func build(creatures: Node2D, geometry: WorldGeometry, player: PlayerController, currents: Array[CurrentZone]) -> void:
+func build(creatures: Node2D, geometry: WorldGeometry, player: PlayerController, currents: Array[AirCurrentZone]) -> void:
 	_game = get_node("/root/Game")
 	_player = player
 	_creatures = creatures
@@ -39,7 +39,7 @@ func build(creatures: Node2D, geometry: WorldGeometry, player: PlayerController,
 		if current.global_position.is_equal_approx(ClearingLayout.CURRENT):
 			_spawn_dash(current)
 			return
-	push_error("The Clearing dash encounter needs a CurrentZone at its layout marker.")
+	push_error("The Clearing dash encounter needs a AirCurrentZone at its layout marker.")
 
 
 func start_intro(emitter: PingEmitter, on_finished: Callable) -> bool:
@@ -170,7 +170,7 @@ func _draw() -> void:
 	draw_polyline(top, Color(0.47, 0.56, 0.55), 8.0, true)
 
 
-func _spawn_dash(zone: CurrentZone) -> void:
+func _spawn_dash(zone: AirCurrentZone) -> void:
 	zone.bidirectional = true
 	zone.minimum_dash_charge_to_pass = 0.75
 	zone.add_dash_barrier()

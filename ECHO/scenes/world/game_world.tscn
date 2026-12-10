@@ -4,3 +4,4 @@
 
 [node name="GameWorld" type="Node2D" unique_id=1662210418]
 script = ExtResource("1_world")
+demo_mode = null

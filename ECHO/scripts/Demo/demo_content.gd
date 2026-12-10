@@ -24,7 +24,7 @@ const DASH_CURRENT_HINT_DELAY := 7.0
 var creatures: Node2D
 var geometry: WorldGeometry
 var player: PlayerController
-var currents: Array[CurrentZone] = []
+var currents: Array[AirCurrentZone] = []
 var campaign := false
 var campaign_seed := 0
 var spawned_blobs: Array[EchoBlob] = []
@@ -241,7 +241,7 @@ func _spawn_simon_blob() -> void:
 
 func _spawn_dash_current() -> void:
 	if currents.is_empty():
-		push_error("The demo dash interaction needs a CurrentZone in its layout.")
+		push_error("The demo dash interaction needs a AirCurrentZone in its layout.")
 		return
 	var zone := currents[0]
 	zone.bidirectional = true

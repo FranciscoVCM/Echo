@@ -4,7 +4,7 @@ extends Node2D
 ## (any order) -> vassals C/M/Y -> K's closing words -> ending.
 
 const PLAYER_SCENE: PackedScene = preload("res://scenes/player.tscn")
-const CURRENT_SCENE: PackedScene = preload("res://scripts/Environment/AirCurrentZone/AirCurrentZone.tscn")
+const AIR_CURRENT_SCENE: PackedScene = preload("res://scripts/Environment/AirCurrentZone/AirCurrentZone.tscn")
 const PAUSE_SCRIPT: Script = preload("res://scripts/UI/Menus/pause_menu.gd")
 const DEBUG_SCRIPT: Script = preload("res://scripts/UI/Debug/debug_panel.gd")
 const DEMO_END_CARD_SCRIPT: Script = preload("res://scripts/Demo/demo_end_card.gd")
@@ -395,11 +395,11 @@ func _spawn_currents() -> void:
 				current.rotation_degrees = float(orientation)
 			add_child(current)
 			air_currents.append(current)
-			i++
+			i+=1
 
 
 func _physics_process(delta: float) -> void:
-	for current in get_tree().get_nodes_in_group("currents"):
+	for current in get_tree().get_nodes_in_group("air_currents"):
 		current.push(player, delta)
 
 
@@ -424,7 +424,7 @@ func _spawn_clearing() -> void:
 	_clearing_content = ClearingTutorial.new()
 	_clearing_content.name = "ClearingContent"
 	add_child(_clearing_content)
-	_clearing_content.build(_creatures, geometry, player, currents)
+	_clearing_content.build(_creatures, geometry, player, air_currents)
 	for blob in _clearing_content.spawned_blobs:
 		_register_blob(blob, "clearing")
 

@@ -2,12 +2,23 @@
 
 [ext_resource type="Script" uid="uid://jvenfjrg0bbq" path="res://scripts/Environment/AirCurrentZone/air_current_zone.gd" id="1_ygw2r"]
 
-[sub_resource type="RectangleShape2D" id="RectangleShape2D_6upc3"]
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_o8gyc"]
 size = Vector2(220, 140)
 
-[node name="CurrentZone" type="Area2D" unique_id=194428412]
+[sub_resource type="SegmentShape2D" id="SegmentShape2D_o8gyc"]
+a = Vector2(-110, 0)
+b = Vector2(110, 0)
+
+[node name="AirCurrentZone" type="Area2D" unique_id=194428412]
 z_index = -1
 script = ExtResource("1_ygw2r")
 
-[node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=1692946062]
-shape = SubResource("RectangleShape2D_6upc3")
+[node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=1284578987]
+shape = SubResource("RectangleShape2D_o8gyc")
+
+[node name="DashBarrier" type="StaticBody2D" parent="." unique_id=1085885201]
+collision_layer = 32
+collision_mask = 0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="DashBarrier" unique_id=1859360026]
+shape = SubResource("SegmentShape2D_o8gyc")

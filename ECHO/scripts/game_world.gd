@@ -50,7 +50,7 @@ const DARK_PING_VISION_BONUS := 13.0
 var _pause_menu: CanvasLayer
 var _suspending := false
 var _demo_reset_confirmation: ConfirmationDialog
-var currents: Array[CurrentZone] = []
+var air_currents: Array[CurrentZone] = []
 var _intro_running := false
 var _ending_lock: bool:
 	get:
@@ -147,7 +147,7 @@ func _ready() -> void:
 		demo_content.set("creatures", _creatures)
 		demo_content.set("geometry", geometry)
 		demo_content.set("player", player)
-		demo_content.set("currents", currents)
+		demo_content.set("currents", air_currents)
 		demo_content.connect("all_interactions_completed", _on_demo_interactions_completed)
 		demo_content.connect("vassal_freed", _on_demo_vassal_freed)
 		add_child(demo_content)
@@ -382,8 +382,10 @@ func spawn_blob(data: Dictionary, area: String) -> EchoBlob:
 
 func _spawn_currents() -> void:
 	for region in geometry.regions:
+		var i = 0
 		for data in region.get("currents", []):
-			var current := CURRENT_SCENE.instantiate() as CurrentZone
+			var current: CurrentZone = AIR_CURRENT_SCENE.instantiate()
+			current.name = "%s-AirCurrent-%02d" % [region["name"], i + 1]
 			current.position = data[0]
 			current.size = data[1]
 			var orientation: Variant = data[2]
@@ -392,11 +394,12 @@ func _spawn_currents() -> void:
 			else:
 				current.rotation_degrees = float(orientation)
 			add_child(current)
-			currents.append(current)
+			air_currents.append(current)
+			i++
 
 
 func _physics_process(delta: float) -> void:
-	for current in currents:
+	for current in get_tree().get_nodes_in_group("currents"):
 		current.push(player, delta)
 
 

@@ -201,5 +201,3 @@ func _draw_interaction_feedback() -> void:
 		var ellipse := Vector2(cos(angle) * core_radius * 0.74, sin(angle) * core_radius * 0.42)
 		core.append(center + ellipse)
 	draw_colored_polygon(core, Color(core_color, alpha))
-
-

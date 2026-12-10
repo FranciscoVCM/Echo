@@ -1,9 +1,9 @@
 [gd_scene format=3 uid="uid://c3rfhp74tt5d0"]
 
-[ext_resource type="Script" uid="uid://575ehv552ult" path="res://scripts/Player/player_controller.gd" id="1_script"]
+[ext_resource type="Script" uid="uid://575ehv552ult" path="res://scripts/Entities/Player/player_controller.gd" id="1_script"]
 [ext_resource type="Resource" uid="uid://cvo7eq247ph7h" path="res://resources/default_top_down_movement.tres" id="2_movement"]
-[ext_resource type="Script" uid="uid://i57oqe6fa6m2" path="res://scripts/Echos/blob_visual.gd" id="3_blob_visual"]
-[ext_resource type="Script" uid="uid://b26goik2b4mfg" path="res://scripts/Ping/ping_emitter.gd" id="4_ping_emitter"]
+[ext_resource type="Script" uid="uid://i57oqe6fa6m2" path="res://scripts/Entities/Echos/blob_visual.gd" id="3_blob_visual"]
+[ext_resource type="Script" uid="uid://b26goik2b4mfg" path="res://scripts/Entities/Ping/ping_emitter.gd" id="4_ping_emitter"]
 
 [sub_resource type="CircleShape2D" id="CircleShape2D_player"]
 radius = 19.0

@@ -1,0 +1,10 @@
+[gd_scene format=3 uid="uid://dtfyh2r353eo3"]
+
+[ext_resource type="AudioStream" uid="uid://cnmhkkkmaxokp" path="res://assets/audio/music/placeholder_ost.mp3" id="1_csssl"]
+[ext_resource type="Script" uid="uid://b75ff16230jpb" path="res://scripts/Common/OstPlayer/ost_player.gd" id="1_uvjau"]
+
+[node name="PlaceholderOST" type="AudioStreamPlayer" unique_id=1533426251]
+process_mode = 3
+stream = ExtResource("1_csssl")
+volume_db = -11.7
+script = ExtResource("1_uvjau")

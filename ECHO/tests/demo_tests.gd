@@ -322,7 +322,7 @@ func _test_vassal_b() -> void:
 	await _wait(3.8)
 	var card: Node = null
 	for child in _world.get_children():
-		if child.get_script() == preload("res://scripts/Demo/demo_end_card.gd"):
+		if child.get_script() == preload("res://scripts/_demo/demo_end_card.gd"):
 			card = child
 	_check("demo end card shown", card != null)
 	if card != null:

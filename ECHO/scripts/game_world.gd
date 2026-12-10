@@ -3,21 +3,19 @@ extends Node2D
 ## The Clearing leads to the Spring and its three sense areas
 ## (any order) -> vassals C/M/Y -> K's closing words -> ending.
 
+const OST_PLAYER := preload("res://scripts/Common/OstPlayer/OstPlayer.tscn")
 const PLAYER_SCENE: PackedScene = preload("res://scenes/player.tscn")
 const AIR_CURRENT_SCENE: PackedScene = preload("res://scripts/Environment/AirCurrentZone/AirCurrentZone.tscn")
-const PAUSE_SCRIPT: Script = preload("res://scripts/UI/Menus/pause_menu.gd")
-const DEBUG_SCRIPT: Script = preload("res://scripts/UI/Debug/debug_panel.gd")
-const DEMO_END_CARD_SCRIPT: Script = preload("res://scripts/Demo/demo_end_card.gd")
-const DEMO_LAYOUT_SCRIPT: Script = preload("res://scripts/Demo/demo_layout.gd")
-const DEMO_CONTENT_SCRIPT: Script = preload("res://scripts/Demo/demo_content.gd")
+const PAUSE_SCRIPT: Script = preload("res://scripts/Common/UI/Menus/pause_menu.gd")
+const DEBUG_SCRIPT: Script = preload("res://scripts/Common/UI/Debug/debug_panel.gd")
 const AMBIENT_PARTICLES_SCRIPT: Script = preload("res://scripts/Environment/ambient_particles.gd")
+
 ## K is the black ink: once it is back, the Nascente turns deep black.
 const BLACK_NASCENTE := Color(0.11, 0.11, 0.13)
 const K_REST := KElder.REST
 const VASSAL_COLORS := {"C": Color(0.1, 0.85, 0.95), "M": Color(0.95, 0.22, 0.66), "Y": Color(1.0, 0.9, 0.15)}
 
 var geometry: WorldGeometry
-@export var demo_mode := false
 var player: PlayerController
 var emitter: PingEmitter
 var fov: EchoFov
@@ -33,7 +31,6 @@ var k_body: KElder
 var campaign_vassal_b: VassalB
 var _m_arena_active := false
 const M_ARENA_VISION_RADIUS := 760.0
-var _demo_vassal: VassalB
 var _crystal_arena_visible := false
 var _near_k := false
 var vassals: Dictionary = {}
@@ -49,7 +46,6 @@ var _final_fragments: Array[EchoBlob] = []
 const DARK_PING_VISION_BONUS := 13.0
 var _pause_menu: CanvasLayer
 var _suspending := false
-var _demo_reset_confirmation: ConfirmationDialog
 var air_currents: Array[AirCurrentZone] = []
 var _intro_running := false
 var _ending_lock: bool:
@@ -57,32 +53,30 @@ var _ending_lock: bool:
 		return is_instance_valid(k_body) and k_body.ending_locked
 ## Extra vision while the level-4 explosion plays (the fog lifts, the camera pulls back).
 var _vision_boost := 0.0
-
+var ost_player: OstPlayer
 
 func _ready() -> void:
 	add_to_group("game_world")
 	_game = get_node("/root/Game")
-	var ost_stream := load("res://assets/audio/music/placeholder_ost.mp3") as AudioStreamMP3
-	if ost_stream != null:
-		ost_stream.loop = true
-		var ost_player := AudioStreamPlayer.new()
-		ost_player.name = "PlaceholderOST"
-		ost_player.stream = ost_stream
-		ost_player.bus = "Music"
-		ost_player.volume_db = -11.7
-		ost_player.add_to_group("game_music_player")
-		ost_player.process_mode = Node.PROCESS_MODE_ALWAYS # keeps playing under menus / end card
-		add_child(ost_player)
-		ost_player.play()
+	
+	# Audio player
+	ost_player = OST_PLAYER.instantiate()
+	add_child(ost_player)
+
+	#Creatures. TODO: dont add them to root -> add to each stage
 	_creatures = Node2D.new()
 	_creatures.name = "Creatures"
 	_creatures.y_sort_enabled = true
 	add_child(_creatures)
+
+	#World Geomerty
 	geometry = WorldGeometry.new()
 	geometry.name = "Geometry"
 	geometry.depth_sort_parent = _creatures
 	add_child(geometry)
-	var layout: Array = DEMO_LAYOUT_SCRIPT.regions() if demo_mode else WorldLayout.regions()
+
+	# World layout
+	var layout: Array = WorldLayout.regions()
 	world_bloom = WorldBloom.new()
 	world_bloom.setup(self)
 	add_child(world_bloom)
@@ -90,18 +84,24 @@ func _ready() -> void:
 	geometry.build(layout)
 	_spawn_currents()
 	_scatter_flora()
+
 	grading = ColorGrading.new()
 	add_child(grading)
-	var rects: Array = [Rect2(-2000.0, -1600.0, 4000.0, 3200.0)] if demo_mode else []
-	if not demo_mode:
-		for area in ["vista", "som", "tato"]:
-			rects.append(_region_rect(area))
+
+	var rects: Array = []
+	for area in ["vista", "som", "tato"]:
+		rects.append(_region_rect(area))
 	grading.set_area_rects(rects)
+
+	#TODO: check this implications (why not on demo?)
+	#if not demo_mode:
+		#bloom.build(geometry)
 	bloom = ColorBloom.new()
 	bloom.name = "Bloom"
 	add_child(bloom)
-	if not demo_mode:
-		bloom.build(geometry)
+	bloom.build(geometry)
+
+	# Ambient Particles. TODO
 	var ambient_layer := CanvasLayer.new()
 	ambient_layer.name = "AmbientParticleLayer"
 	ambient_layer.layer = 2
@@ -110,6 +110,8 @@ func _ready() -> void:
 	_ambient_particles.name = "AmbientParticles"
 	ambient_layer.add_child(_ambient_particles)
 	add_child(ambient_layer)
+
+	# Ping layer. TODO
 	var ping_layer := CanvasLayer.new()
 	ping_layer.name = "PingLayer"
 	ping_layer.layer = 2
@@ -117,6 +119,7 @@ func _ready() -> void:
 	ping_layer.add_to_group("ping_wave_layer")
 	add_child(ping_layer)
 
+	#Spawn player and add fov. TODO
 	_spawn_player()
 	fov = EchoFov.new()
 	fov.name = "Fog"
@@ -124,41 +127,18 @@ func _ready() -> void:
 	fov.add_to_group("player_fov")
 	add_child(fov)
 	fov.set_world_segments(geometry.segments, geometry.get_vision_rock_polygons(), geometry.outer_loops)
+
+	# Set hud
 	hud = EchoHud.new()
 	add_child(hud)
-	if demo_mode:
-		EchoBlob.hush = false
-
-		#Intro setup
-		var demo_intro := DemoIntro.new()
-		demo_intro.setup(player, emitter)
-		add_child(demo_intro)
-
-		#Lock player actions
-		player.controls_enabled = false
-		emitter.input_enabled = false
-
-		_pause_menu = PAUSE_SCRIPT.new()
-		add_child(_pause_menu)
-		_start_playtest_logging()
-		emitter.ping_tone_changed.connect(func(_index: int, _name: String, _frequency: float) -> void: _apply_tone())
-		_apply_tone()
-		var demo_content: Node = DEMO_CONTENT_SCRIPT.new()
-		demo_content.set("creatures", _creatures)
-		demo_content.set("geometry", geometry)
-		demo_content.set("player", player)
-		demo_content.set("currents", air_currents)
-		demo_content.connect("all_interactions_completed", _on_demo_interactions_completed)
-		demo_content.connect("vassal_freed", _on_demo_vassal_freed)
-		add_child(demo_content)
-		demo_content.call("build")
-		_demo_vassal = demo_content.vassal_b
-		fov.set_world_segments(geometry.segments, geometry.get_vision_rock_polygons(), geometry.outer_loops)
-		return
+	# Dialog 
 	dialogue = DialogueBox.new()
 	add_child(dialogue)
+	# Pause menu
 	_pause_menu = PAUSE_SCRIPT.new()
 	add_child(_pause_menu)
+
+	# Activate debug in testing
 	if _game.test_mode:
 		var debug_panel: CanvasLayer = DEBUG_SCRIPT.new()
 		debug_panel.name = "CampaignDebugMenu"
@@ -166,7 +146,6 @@ func _ready() -> void:
 		add_child(debug_panel)
 
 	EchoBlob.hush = false
-	_start_playtest_logging()
 	_spawn_clearing()
 	fov.set_world_segments(geometry.segments, geometry.get_vision_rock_polygons(), geometry.outer_loops)
 	for area in _game.AREAS:
@@ -195,96 +174,9 @@ func _finish_campaign_intro() -> void:
 	hud.show_message(_clearing_content.awakening_tip(), ClearingTutorial.AWAKENING_TIP_SECONDS)
 
 
-func _start_playtest_logging() -> void:
-	var logger := get_node_or_null("/root/PlaytestLogger")
-	if logger == null:
-		return
-	if not logger.session_status.is_connected(_on_playtest_session_status):
-		logger.session_status.connect(_on_playtest_session_status)
-	logger.start_session()
-
-
-## Demo only: back to the title screen without losing anything. The world is taken out of
-## the tree and kept by Game; the title screen offers "Resume Demo".
-func leave_demo_to_menu() -> void:
-	var tree := get_tree()
-	tree.paused = false
-	_suspending = true
-	_game.suspended_demo = self
-	var title := (load("res://scenes/ui/title_screen.tscn") as PackedScene).instantiate()
-	tree.root.add_child(title)
-	tree.current_scene = title
-	get_parent().remove_child(self)
-	_suspending = false
-
-
-## Comes back from the title screen exactly as it was left.
-func resume_demo_from_menu() -> void:
-	player.controls_enabled = true
-	if not _locked_by_vassal():
-		emitter.input_enabled = true
-
-
 func _locked_by_vassal() -> bool:
 	var vassal := get_tree().get_first_node_in_group("vassal_b")
 	return vassal != null and bool(vassal.get("_locked_input"))
-
-
-## A suspended demo that will never be resumed: close its playtest log and free it.
-func discard_suspended() -> void:
-	var playtest_logger := get_node_or_null("/root/PlaytestLogger")
-	if playtest_logger != null:
-		playtest_logger.call("end_session", false)
-	free()
-
-
-func _exit_tree() -> void:
-	if _suspending:
-		return
-	var playtest_logger := get_node_or_null("/root/PlaytestLogger")
-	if playtest_logger != null:
-		playtest_logger.call("end_session", false)
-
-
-func _on_playtest_session_status(message: String, _active: bool, _run_number: int) -> void:
-	if hud != null and is_instance_valid(hud):
-		hud.show_message(message, 6.0)
-
-
-## Every blob interaction of the demo is solved: the world gets its colour back.
-## (Chord mode is the reward for vassal B only.)
-func _on_demo_interactions_completed() -> void:
-	if not demo_mode:
-		return
-	hud.show_message("Every blob has been heard.", 4.0)
-
-
-## Vassal B is freed: end of the demo, and chord mode unlocks. The card always invites you to keep exploring; if some blobs are
-## still waiting it hints at it without saying so outright.
-func _on_demo_vassal_freed(all_done: bool) -> void:
-	if not demo_mode:
-		return
-	_debug_chords_enabled = true
-	_apply_tone()
-	player.controls_enabled = false
-	emitter.input_enabled = false
-	var end_card := DEMO_END_CARD_SCRIPT.new() as CanvasLayer
-	var message := "End of Demo. Thank you for playing our game!\nYou have unlocked chord mode (Q).\n\n"
-	if all_done:
-		message += "Every blob has been heard. Feel free to keep exploring."
-	else:
-		message += "Still, some voices out there have not been answered yet... Keep exploring."
-	end_card.set("message", message)
-	end_card.connect("continue_pressed", _on_demo_end_continue_pressed)
-	add_child(end_card)
-	get_tree().paused = true
-
-
-func _on_demo_end_continue_pressed() -> void:
-	get_tree().paused = false
-	player.controls_enabled = true
-	emitter.input_enabled = true
-	hud.show_message("Q for chord mode", 4.0)
 
 
 func _key(action: String) -> String:
@@ -344,12 +236,9 @@ func _spawn_player() -> void:
 	player.name = "Player"
 	player.collision_mask = 3
 	var start: Vector2
-	if demo_mode:
-		start = geometry.region_data("demo")["markers"]["start"]
-	else:
-		start = geometry.region_data("clearing")["markers"]["start"]
-		if _game.progress["clearing_done"]:
-			start = geometry.region_data("hub")["markers"]["test_start"]
+	start = geometry.region_data("clearing")["markers"]["start"]
+	if _game.progress["clearing_done"]:
+		start = geometry.region_data("hub")["markers"]["test_start"]
 	player.position = start
 	_creatures.add_child(player)
 	var camera := Camera2D.new()
@@ -515,9 +404,6 @@ func _spawn_k() -> void:
 
 func _process(delta: float) -> void:
 	_update_crystal_arena()
-	if demo_mode:
-		_update_demo_fog(delta)
-		return
 	var region := geometry.region_at(player.global_position)
 	if region == "hub" and _clearing_content.is_south_of_spring_mouth(player.global_position):
 		region = "clearing"
@@ -586,8 +472,8 @@ func _dark_ping_vision_bonus(fog_opacity: float) -> float:
 func _update_crystal_arena() -> void:
 	# M's chamber: wider sight, so its slow waves can be seen coming.
 	var m_body := vassals.get("M") as VassalM
-	_m_arena_active = not demo_mode and is_instance_valid(m_body) and m_body.is_wave_arena_active(player.global_position)
-	var boss := _demo_vassal if demo_mode else campaign_vassal_b
+	_m_arena_active = is_instance_valid(m_body) and m_body.is_wave_arena_active(player.global_position)
+	var boss := campaign_vassal_b
 	if not is_instance_valid(boss):
 		return
 	var distance := player.global_position.distance_to(boss.global_position)
@@ -602,7 +488,7 @@ func _update_crystal_arena() -> void:
 
 
 func _crystal_vision_radius(normal_radius: float) -> float:
-	var boss := _demo_vassal if demo_mode else campaign_vassal_b
+	var boss := campaign_vassal_b
 	if not is_instance_valid(boss):
 		return normal_radius
 	if boss.is_freed() and boss.is_inside_camera_zone(player.global_position):
@@ -612,7 +498,9 @@ func _crystal_vision_radius(normal_radius: float) -> float:
 	return normal_radius
 
 
+# TODO: remove if it isnt useful
 func _update_demo_fog(delta: float) -> void:
+	var _demo_vassal: VassalB
 	if fov == null or player == null or geometry == null:
 		return
 	_update_exterior_darkness(delta)
@@ -633,7 +521,7 @@ func _update_exterior_darkness(delta: float) -> void:
 	if fov == null or player == null:
 		return
 	var dark := is_in_dark_zone(player.global_position)
-	if not demo_mode and (_game.is_vassal_freed("Y") or _game.is_vassal_freed("K")):
+	if (_game.is_vassal_freed("Y") or _game.is_vassal_freed("K")):
 		dark = false
 	var target := 1.0 if dark else 0.0
 	_exterior_darkness = lerpf(_exterior_darkness, target, 1.0 - exp(-delta * 2.0))
@@ -788,20 +676,6 @@ func _on_player_ping(_origin: Vector2, is_echo: bool, _charge: float, _tone: int
 		_game.add_stat("chord_pings")
 
 
-func _input(event: InputEvent) -> void:
-	if not demo_mode:
-		return
-	if not (event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_B):
-		return
-	if _demo_vassal != null and _demo_vassal.is_inside_camera_zone(player.global_position):
-		return
-	if _debug_chords_enabled:
-		return
-	_debug_chords_enabled = true
-	_apply_tone()
-	hud.show_message("Debug chords unlocked · Q toggles modes.", 3.0)
-
-
 # --- Blob events ------------------------------------------------------------------------
 
 func _on_blob_freed(blob: EchoBlob) -> void:
@@ -920,25 +794,8 @@ func resume_after_ending() -> void:
 # --- Input ------------------------------------------------------------------------------
 
 func _unhandled_input(event: InputEvent) -> void:
-	if demo_mode and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_B:
-		if _demo_vassal != null and _demo_vassal.is_inside_camera_zone(player.global_position):
-			_demo_vassal.finish_challenge()
-			get_viewport().set_input_as_handled()
-			return
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F10:
-		var playtest_logger := get_node_or_null("/root/PlaytestLogger")
-		if playtest_logger != null:
-			if event.ctrl_pressed:
-				playtest_logger.call("open_log_directory")
-			else:
-				playtest_logger.call("toggle_session")
-		get_viewport().set_input_as_handled()
-		return
-	if demo_mode and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_R:
-		get_viewport().set_input_as_handled()
-		_show_demo_reset_confirmation()
-		return
-	if not demo_mode and _near_k and event.is_action_pressed("echo_dialogue"):
+	
+	if _near_k and event.is_action_pressed("echo_dialogue"):
 		_talk_to_k()
 	elif event.is_action_pressed("echo_chord"):
 		_toggle_chord()
@@ -958,35 +815,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	else:
 		return
 	get_viewport().set_input_as_handled()
-
-
-func _show_demo_reset_confirmation() -> void:
-	if is_instance_valid(_demo_reset_confirmation):
-		_demo_reset_confirmation.popup_centered()
-		return
-	_demo_reset_confirmation = ConfirmationDialog.new()
-	_demo_reset_confirmation.title = "Reset Demo"
-	_demo_reset_confirmation.dialog_text = "Are you sure you want to reset the demo?"
-	_demo_reset_confirmation.ok_button_text = "Yes"
-	_demo_reset_confirmation.cancel_button_text = "No"
-	_demo_reset_confirmation.process_mode = Node.PROCESS_MODE_ALWAYS
-	_demo_reset_confirmation.confirmed.connect(_confirm_demo_reset)
-	_demo_reset_confirmation.canceled.connect(_cancel_demo_reset)
-	add_child(_demo_reset_confirmation)
-	get_tree().paused = true
-	_demo_reset_confirmation.popup_centered()
-
-
-func _confirm_demo_reset() -> void:
-	get_tree().paused = false
-	get_tree().reload_current_scene()
-
-
-func _cancel_demo_reset() -> void:
-	get_tree().paused = false
-	if is_instance_valid(_demo_reset_confirmation):
-		_demo_reset_confirmation.queue_free()
-	_demo_reset_confirmation = null
 
 
 # --- DEBUG (B panel; testing only) ---------------------------------------------------------

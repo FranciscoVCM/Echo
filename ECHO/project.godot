@@ -19,7 +19,6 @@ config/features=PackedStringArray("4.6", "GL Compatibility")
 [autoload]
 
 Game="*res://scripts/core/game.gd"
-PlaytestLogger="*res://scripts/core/playtest_logger.gd"
 
 [display]
 
